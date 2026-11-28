@@ -25,9 +25,7 @@ class CustomerNotifier extends Notifier<List<Customer>> {
             ),
           )
           .toList();
-      if (ref.mounted) {
-        state = daftar;
-      }
+      state = daftar;
     } catch (_) {}
   }
 
