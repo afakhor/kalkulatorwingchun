@@ -19,6 +19,7 @@ dependencies:
   google_fonts: ^6.2.1
   intl: ^0.20.2
   pdf: ^3.11.1
+  printing: ^5.14.2
   share_plus: ^10.1.2
   url_launcher: ^6.3.1
   speech_to_text: ^7.0.0
