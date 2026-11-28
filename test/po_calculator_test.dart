@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:po_kalkulator_p2p/core/formatter.dart';
-import 'package:po_kalkulator_p2p/features/calculator/parse_cepat.dart';
+import 'package:po_kalkulator_p2p/features/calculator/po/parse_cepat.dart';
 import 'package:po_kalkulator_p2p/features/calculator/po_calculator.dart';
 import 'package:po_kalkulator_p2p/features/po/po_models.dart';
 
