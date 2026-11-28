@@ -67,7 +67,7 @@ class PoDatabase {
     );
   }
 
-  // --- BARANG ---
+    // --- BARANG ---
 
   Future<void> simpanBarang(List> barang) async {
     final db = await database;
@@ -104,6 +104,21 @@ class PoDatabase {
     }
     return hasil;
   }
+
+  // --- STEP DRAF ---
+
+  Future<void> simpanStepDraf(List> steps) async {
+    final db = await database;
+    await db.insert(
+      'step_draf',
+      {
+        'id': 1,
+        'data_json': jsonEncode(steps),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
 
   // --- STEP DRAF ---
 
