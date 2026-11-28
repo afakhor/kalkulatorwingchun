@@ -1,4 +1,291 @@
-import 'dart:async';
+                        _simpanSemuaKeDB();
+                        Navigator.pop(ctx);
+                      },
+                      child: Text(
+                        edit ? 'Update Barang' : 'Simpan Barang',
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    ).then((_) {
+      _diFormTambahBarang = false;
+      _satuanCtrlDialog = null;
+    });
+  }
+
+  Widget tombol(String label, {Color? bg, Color? fg, bool besar = false}) {
+    final isDown = tombolDitekan == label && tekanTombol;
+    final baseColor = bg ?? Colors.white;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.all(4.0),
+        child: GestureDetector(
+          onTapDown: (_) => setState(() {
+            tombolDitekan = label;
+            tekanTombol = true;
+          }),
+          onTapUp: (_) {
+            setState(() => tekanTombol = false);
+            pencet(label);
+          },
+          onTapCancel: () => setState(() => tekanTombol = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 80),
+            height: double.infinity,
+            transform: Matrix4.translationValues(0, isDown ? 2.5 : 0, 0),
+            decoration: BoxDecoration(
+              color: isDown ? baseColor.withValues(alpha: 0.85) : baseColor,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.black26, width: 0.8),
+              boxShadow: isDown
+                  ? []
+                  : [
+                      const BoxShadow(
+                          color: Color(0xFFB8A888),
+                          offset: Offset(0, 4),
+                          blurRadius: 0),
+                      const BoxShadow(
+                          color: Colors.white70,
+                          offset: Offset(0, -1),
+                          blurRadius: 0),
+                    ],
+            ),
+            child: Center(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: besar ? 16 : 14,
+                  fontWeight: FontWeight.w800,
+                  color: fg ?? Colors.black,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final headerKalkulator = Container(
+      color: const Color(0xFF1A1A1A),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      child: Column(children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'BASKORO WINGCHUN',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold),
+            ),
+            GestureDetector(
+              onTap: dialogBabe,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.amber,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white, width: 1.2),
+                ),
+                child: const Text(
+                  'BABE•INFO',
+                  style: TextStyle(
+                      color: Colors.black,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Container(
+          height: 12,
+          decoration: BoxDecoration(
+            color: const Color(0xFF3A2A1A),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: Colors.black54),
+          ),
+          child: Row(
+            children: List.generate(
+              5,
+              (_) => Expanded(
+                child: Container(
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                  color: const Color(0xFF5A3D22),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFFDDE8D0),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.black26),
+          ),
+          child: Column(children: [
+            SizedBox(
+              height: 16,
+              width: double.infinity,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _layarAtasCasio(),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black54,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 36,
+              width: double.infinity,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _layarBawahCasio(),
+                    style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  barangDipilih == null
+                      ? 'Belum pilih barang'
+                      : "${barangDipilih!["nama"]} (${formatRupiah(int.tryParse("${barangDipilih!["harga1"]}") ?? 0)})",
+                  style: const TextStyle(fontSize: 11, color: Colors.black87),
+                ),
+                Text(
+                  '${teksAcuan()}  |  ${teksSaran()}',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: warnaSaran()),
+                ),
+              ],
+            ),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.receipt_long, size: 16),
+              label: const Text('NOTA', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: _tampilNota,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.share, size: 16),
+              label: const Text('SHARE', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1F2A44),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: _kirimWA,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.list_alt, size: 16),
+              label: const Text('PO ITEM', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: () => setState(() {
+                if (poTerbuka) {
+                  _commitSemuaBarisPO();
+                  poTerbuka = false;
+                  _resetKeyboard();
+                } else {
+                  poTerbuka = true;
+                  _tombolKuningAktif = '';
+                  _resetKeyboard();
+                }
+              }),
+            ),
+          ),
+        ]),
+      ]),
+    );
+    return Scaffold(
+      backgroundColor: const Color(0xFF1A1A1A),
+      body: SafeArea(
+        child: poTerbuka
+            ? Column(children: [
+                headerKalkulator,
+                Expanded(child: _panelDaftarItemPO()),
+                if (_modeKeyboard != 0)
+                  SizedBox(
+                    height: 250,
+                    child: Container(
+                      color: const Color(0xFF222222),
+                      child: _areaTombolBawah(),
+                    ),
+                  ),
+              ])
+            : Column(children: [
+                headerKalkulator,
+                _stripTengah(),
+                if (_mrtTerbuka) _stripMRT(),
+                _panelForm(),
+                Expanded(
+                  child: Container(
+                    color: const Color(0xFF222222),
+                    child: _areaTombolBawah(),
+                  ),
+                ),
+              ]),
+      ),
+    );
+  }
+}import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -207,7 +494,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
       await _db.simpanBarang(daftarBarang);
       await _db.simpanStepDraf(steps);
       final poItems = ref.read(poProvider).items;
-      final poDraf = >[];
+      final poDraf = <Map<String, dynamic>>[];
       for (var i = 0; i < poItems.length; i++) {
         final it = poItems[i];
         poDraf.add({
@@ -246,7 +533,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 'jumlah': st['jumlah'],
                 'satuan': st['satuan'] ?? '',
                 'tipeHarga': 'SATUAN',
-                'chain': st['chain'] ?? >[],
+                'chain': st['chain'] ?? <Map<String, dynamic>>[],
                 'opPecah': st['opPecah'] ?? 'x',
               }));
         _disposeMapCtrls(_stepCtrls);
@@ -345,7 +632,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   bool _stripTengahTerbuka = true;
   String _tombolKuningAktif = '';
   final TextEditingController _cpsTempelC = TextEditingController();
-  List> _cpsBaris = [];
+  List<Map<String, dynamic>> _cpsBaris = [];
   int _modeKeyboard = 0;
   int _mrIndex = -1;
   bool _mrtTerbuka = false;
@@ -359,7 +646,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   final TextEditingController _pelangganC = TextEditingController();
   final TextEditingController _nomorWAC = TextEditingController();
   bool _sembunyiSaranPelanggan = false;
-  final List> _poTersimpan = [];
+  final List<Map<String, dynamic>> _poTersimpan = [];
   Map<String, TextEditingController> _poCtrls = {};
   int _poTerbukaIndex = -1;
 
@@ -391,7 +678,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
 
   Map<String, TextEditingController> _stepCtrls = {};
   final Map<String, TextEditingController> _chainCtrls = {};
-  final Map<int, List>> _poChain = {};
+  final Map<int, List<Map<String, dynamic>>> _poChain = {};
   Map<int, String> _tipeHargaPO = {};
   Map<int, String> _tipeHargaStep = {};
   Set<int> _poTerpilih = {};
@@ -825,7 +1112,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     required VoidCallback onHapus,
     Widget? tombolExtra,
     bool tampilChain = false,
-    List> chain = const [],
+    List<Map<String, dynamic>> chain = const [],
     List<TextEditingController> chainCtrls = const [],
     VoidCallback? onChainTambah,
     void Function(int j)? onChainOps,
@@ -834,7 +1121,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   }) {
     final qty =
         double.tryParse(cQty.text.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
-    final chainHitung = >[];
+    final chainHitung = <Map<String, dynamic>>[];
     for (var j = 0; j < chain.length; j++) {
       chainHitung.add({
         'ops': chain[j]['ops'],
@@ -1082,7 +1369,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return itemStr;
   }
 
-  List> _daftarPelanggan() {
+  List<Map<String, dynamic>> _daftarPelanggan() {
     final map = <String, String>{};
     for (final c in ref.read(customerProvider)) {
       final nm = c.namaOrang.trim();
@@ -1102,7 +1389,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return list.reversed.toList();
   }
 
-  List> _saranPelanggan() {
+  List<Map<String, dynamic>> _saranPelanggan() {
     final daftar = _daftarPelanggan();
     final diWA = identical(_ctrlKeyboard, _nomorWAC);
     final q = (diWA ? _nomorWAC.text : _pelangganC.text).trim().toLowerCase();
@@ -1178,7 +1465,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return null;
   }
 
-  List> _saranNamaBarang(String q) {
+  List<Map<String, dynamic>> _saranNamaBarang(String q) {
     final query = q.trim().toLowerCase();
     if (query.isEmpty) return [];
     final cocok = daftarBarang
@@ -1262,7 +1549,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     }
   }
 
-  List> _saranFieldAktif() {
+  List<Map<String, dynamic>> _saranFieldAktif() {
     if (_sembunyiSaranField) return [];
     final tag = _tagKeyboardAktif;
     if (tag == null || _ctrlKeyboard == null) return [];
@@ -1373,7 +1660,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   }
 
   double _hitungChain(
-      double harga, double qty, List> chain) {
+      double harga, double qty, List<Map<String, dynamic>> chain) {
     var hasil = harga * qty;
     for (final pr in chain) {
       final ops = pr['ops']?.toString() ?? 'x';
@@ -1457,7 +1744,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
             (_stepCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
         0;
     final chainLama = (steps[i]['chain'] as List?) ?? [];
-    final chainBaru = >[];
+    final chainBaru = <Map<String, dynamic>>[];
     for (var j = 0; j < chainLama.length; j++) {
       final opsJ = (chainLama[j] as Map)['ops']?.toString() ?? 'x';
       final angkaJ = double.tryParse((_chainCtrls['step-$i-chain-$j']?.text ?? '')
@@ -1494,9 +1781,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
     }
   }
 
-  List> _bacaBarisPO() {
+  List<Map<String, dynamic>> _bacaBarisPO() {
     final po = ref.read(poProvider);
-    final list = >[];
+    final list = <Map<String, dynamic>>[];
     for (var i = 0; i < po.items.length; i++) {
       final nama = _poCtrls['$i-nama']?.text.trim() ?? po.items[i].namaBarang;
       var harga = double.tryParse(
@@ -1533,7 +1820,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return list;
   }
 
-  void _tulisUlangPO(List> items) {
+  void _tulisUlangPO(List<Map<String, dynamic>> items) {
     final notif = ref.read(poProvider.notifier);
     notif.bersihkan();
     if (items.isEmpty) {
@@ -1927,8 +2214,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
     ]);
   }
 
-  List> _entriVarianLS(Map<String, dynamic> b) {
-    final hasil = >[];
+  List<Map<String, dynamic>> _entriVarianLS(Map<String, dynamic> b) {
+    final hasil = <Map<String, dynamic>>[];
     final namaVarian = '${b['varian'] ?? ''}'
         .split(',')
         .map((x) => x.trim())
@@ -2505,7 +2792,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
               final namaCps = '${r['nama']}';
               final saranCps = _barangDariNama(namaCps) == null
                   ? _saranNamaBarang(namaCps)
-                  : >[];
+                  : <Map<String, dynamic>>[];
               return Container(
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.all(10),
@@ -2943,7 +3230,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                   itemCount: n,
                   itemBuilder: (_, i) {
                     final chainPo =
-                        _poChain.putIfAbsent(i, () => >[]);
+                        _poChain.putIfAbsent(i, () => <Map<String, dynamic>>[]);
                     for (var j = 0; j < chainPo.length; j++) {
                       _chainCtrls.putIfAbsent(
                         'po-$i-chain-$j',
@@ -2970,7 +3257,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                         ref.read(poProvider.notifier).hapusItem(i);
                         _poTerpilih.remove(i);
                         _geserStateBarisSetelahHapus('po', i);
-                        final chainBaru = <int, List>>{};
+                        final chainBaru = <Map<int, List<Map<String, dynamic>>>>{};
                         final tipeBaru = <int, String>{};
                         _poChain.forEach((k, v) {
                           if (k < i) {
@@ -3002,7 +3289,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                         _commitSemuaBarisPO();
                         setState(() {
                           _poChain
-                              .putIfAbsent(i, () => >[])
+                              .putIfAbsent(i, () => <Map<String, dynamic>>[])
                               .add({'ops': 'x', 'angka': 0.0});
                         });
                       },
@@ -3673,7 +3960,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return {'nama': nama, 'qty': qty, 'harga': harga};
   }
 
-  final List> daftarBarang = [];
+  final List<Map<String, dynamic>> daftarBarang = [];
   String queryLS = '';
   final kodeCtrl = TextEditingController();
   final namaCtrl = TextEditingController();
@@ -3706,7 +3993,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
             nominal: '',
             satuanBaru: '')
       ];
-  List> _satuanGabunganMap() =>
+  List<Map<String, dynamic>> _satuanGabunganMap() =>
       satuanPerVarian.expand((g) => g.map((x) => x.toMap())).toList();
   final Set<String> daftarSatuan = {'sak', 'kg', 'kilo', 'm', 'pcs'};
 
@@ -3738,7 +4025,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   ];
   String modeHitung = 'PEMBULATAN';
   int desimal = 0;
-  final List> steps = [];
+  final List<Map<String, dynamic>> steps = [];
 
   double get hargaAcuan {
     if (_hargaAcuanVarian != null && _hargaAcuanVarian! > 0) {
@@ -4149,7 +4436,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
       'harga': hargaStep,
       'qty': qtyStep,
       'jumlah': h,
-      'chain': >[],
+      'chain': <Map<String, dynamic>>[],
     });
     akumulator = h;
     angka1 = h;
@@ -4462,7 +4749,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
             'qty': qtyAman,
             'jumlah': jumlah,
             'satuan': satuanBarang,
-            'chain': >[],
+            'chain': <Map<String, dynamic>>[],
             'opPecah': opLS,
           });
           if (hargaVarianLS > 0 && isiLS > 0) {
