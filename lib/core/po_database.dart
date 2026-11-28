@@ -69,7 +69,7 @@ class PoDatabase {
 
   // --- BARANG ---
 
-  Future<void> simpanBarang(List> barang) async {
+  Future<void> simpanBarang(List<Map<String, dynamic>> barang) async {
     final db = await database;
     await db.transaction((txn) async {
       await txn.delete('barang');
@@ -90,10 +90,10 @@ class PoDatabase {
     });
   }
 
-  Future<List>> muatBarang() async {
+  Future<List<Map<String, dynamic>>> muatBarang() async {
     final db = await database;
     final rows = await db.query('barang');
-    final hasil = >[];
+    final hasil = <Map<String, dynamic>>[];
     for (final r in rows) {
       try {
         final decoded = jsonDecode('${r['data_json']}');
@@ -107,7 +107,7 @@ class PoDatabase {
 
   // --- STEP DRAF ---
 
-  Future<void> simpanStepDraf(List> steps) async {
+  Future<void> simpanStepDraf(List<Map<String, dynamic>> steps) async {
     final db = await database;
     await db.insert(
       'step_draf',
@@ -119,7 +119,7 @@ class PoDatabase {
     );
   }
 
-  Future<List>> muatStepDraf() async {
+  Future<List<Map<String, dynamic>>> muatStepDraf() async {
     final db = await database;
     final rows = await db.query('step_draf', where: 'id = ?', whereArgs: [1]);
     if (rows.isEmpty) return [];
@@ -127,7 +127,7 @@ class PoDatabase {
       final decoded = jsonDecode('${rows.first['data_json']}');
       if (decoded is List) {
         return decoded
-            .whereType()
+            .whereType<Map<String, dynamic>>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
       }
@@ -137,7 +137,7 @@ class PoDatabase {
 
   // --- PO DRAF ---
 
-  Future<void> simpanPoDraf(List> poDraf) async {
+  Future<void> simpanPoDraf(List<Map<String, dynamic>> poDraf) async {
     final db = await database;
     await db.insert(
       'po_draf',
@@ -149,7 +149,7 @@ class PoDatabase {
     );
   }
 
-  Future<List>> muatPoDraf() async {
+  Future<List<Map<String, dynamic>>> muatPoDraf() async {
     final db = await database;
     final rows = await db.query('po_draf', where: 'id = ?', whereArgs: [1]);
     if (rows.isEmpty) return [];
@@ -157,7 +157,7 @@ class PoDatabase {
       final decoded = jsonDecode('${rows.first['data_json']}');
       if (decoded is List) {
         return decoded
-            .whereType()
+            .whereType<Map<String, dynamic>>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
       }
@@ -174,7 +174,7 @@ class PoDatabase {
     required String nomorWA,
     required bool dicek,
     required double total,
-    required List> items,
+    required List<Map<String, dynamic>> items,
   }) async {
     final db = await database;
     return db.insert('po_tersimpan', {
@@ -195,7 +195,7 @@ class PoDatabase {
     required String nomorWA,
     required bool dicek,
     required double total,
-    required List> items,
+    required List<Map<String, dynamic>> items,
   }) async {
     final db = await database;
     return db.update(
@@ -213,17 +213,17 @@ class PoDatabase {
     );
   }
 
-  Future<List>> muatSemuaPo() async {
+  Future<List<Map<String, dynamic>>> muatSemuaPo() async {
     final db = await database;
     final rows = await db.query('po_tersimpan', orderBy: 'id ASC');
-    final hasil = >[];
+    final hasil = <Map<String, dynamic>>[];
     for (final r in rows) {
-      List> items = [];
+      List<Map<String, dynamic>> items = [];
       try {
         final decoded = jsonDecode('${r['items_json']}');
         if (decoded is List) {
           items = decoded
-              .whereType()
+              .whereType<Map<String, dynamic>>()
               .map((e) => Map<String, dynamic>.from(e))
               .toList();
         }
@@ -264,7 +264,7 @@ class PoDatabase {
     );
   }
 
-  Future> muatAliasCopas() async {
+  Future<Map<String, String>> muatAliasCopas() async {
     final db = await database;
     final rows = await db.query('alias_copas');
     final map = <String, String>{};
