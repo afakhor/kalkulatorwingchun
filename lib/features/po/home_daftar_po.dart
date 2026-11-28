@@ -202,7 +202,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     });
   }
 
-  Future<void> _simpanSemuaKeDB() async {
+    Future<void> _simpanSemuaKeDB() async {
     try {
       await _db.simpanBarang(daftarBarang);
       await _db.simpanStepDraf(steps);
