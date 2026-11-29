@@ -81,9 +81,10 @@ class _NotaPreviewState extends State<NotaPreview> {
     setState(() {});
   }
 
-  Widget _angkaNota(num v,
-      {DotMatrixSize size = DotMatrixSize.small, double maxW = 78}) {
-    final teks = formatHasil(v.toDouble());
+  // FIX gambar: angka nota pakai font angka kalkulator (tabular, rata kanan),
+  // BUKAN matrixdot. FittedBox bikin angka mengecil sendiri kalau kepanjangan,
+  // jadi tidak meluber keluar kolom seperti sebelumnya.
+  Widget _angkaNota(num v, {bool tebal = false, double maxW = 78}) {
     const rpW = 16.0;
     final w = (maxW - rpW).clamp(30.0, maxW);
     return Row(
@@ -91,7 +92,22 @@ class _NotaPreviewState extends State<NotaPreview> {
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         const Text('Rp ', style: TextStyle(fontSize: 9)),
-        SizedBox(width: w, child: DotMatrixText(text: teks, size: size)),
+        SizedBox(
+          width: w,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              formatHasil(v.toDouble()),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: tebal ? FontWeight.bold : FontWeight.normal,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              textAlign: TextAlign.right,
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -282,14 +298,8 @@ class _NotaPreviewState extends State<NotaPreview> {
                       const Text('Total',
                           style: TextStyle(
                               fontSize: 12, fontWeight: FontWeight.bold)),
-                      // FIX analyze: DotMatrixSize.nota TIDAK ADA di formatter.dart
-                      // yang ada di repo (enum di sana masih { small, large }),
-                      // makanya error undefined_enum_constant di baris ini.
-                      // Pakai .large: DotMatrixText di formatter sudah adaptif,
-                      // jadi kalau teks lebih lebar dari kotak, titiknya dikecilkan
-                      // proporsional, tidak meluber. Tampilan Total tetap tebal/besar.
-                      _angkaNota(h.totalAkhir,
-                          size: DotMatrixSize.nota, maxW: 96),
+                      // FIX gambar: Total pakai font angka tebal (bukan matrixdot).
+                      _angkaNota(h.totalAkhir, tebal: true, maxW: 96),
                     ]),
                 _editRow('DP', _dpCtrl),
                 _editRow('Sisa Bayar', _sisaCtrl, onDone: () {
