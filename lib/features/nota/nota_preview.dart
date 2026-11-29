@@ -282,8 +282,14 @@ class _NotaPreviewState extends State<NotaPreview> {
                       const Text('Total',
                           style: TextStyle(
                               fontSize: 12, fontWeight: FontWeight.bold)),
+                      // FIX analyze: DotMatrixSize.nota TIDAK ADA di formatter.dart
+                      // yang ada di repo (enum di sana masih { small, large }),
+                      // makanya error undefined_enum_constant di baris ini.
+                      // Pakai .large: DotMatrixText di formatter sudah adaptif,
+                      // jadi kalau teks lebih lebar dari kotak, titiknya dikecilkan
+                      // proporsional, tidak meluber. Tampilan Total tetap tebal/besar.
                       _angkaNota(h.totalAkhir,
-                          size: DotMatrixSize.nota, maxW: 96),
+                          size: DotMatrixSize.large, maxW: 96),
                     ]),
                 _editRow('DP', _dpCtrl),
                 _editRow('Sisa Bayar', _sisaCtrl, onDone: () {
