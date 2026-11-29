@@ -40,11 +40,17 @@ String _groupBacktick(String s) {
 }
 
 String formatRupiah(num v) {
+  // NaN / tak hingga bukan angka Rupiah -> tampil 0, jangan lempar error.
+  // (v.abs().toInt() pada NaN akan throw, test jadi crash.)
+  if (v.isNaN || v.isInfinite) return 'Rp 0';
   if (v == 0) return 'Rp 0';
   var neg = v < 0;
   var absStr = v.abs().toInt().toString();
   var grouped = _groupBacktick(absStr);
-  return neg ? 'Rp -$grouped' : 'Rp $grouped';
+  // FIX test 'formatRupiah memformat ribuan dengan benar':
+  // minus di DEPAN Rp, bukan di dalam: -25000 -> -Rp 25`000 (bukan 'Rp -25`000').
+  // Kasus positif / 0 tidak berubah.
+  return neg ? '-Rp $grouped' : 'Rp $grouped';
 }
 
 String formatHasil(double v) {
@@ -109,7 +115,7 @@ int parseHarga(String s) {
 //   DotMatrixText(text: "1.23456789 12", size: DotMatrixSize.large)
 // ============================================================
 
-enum DotMatrixSize { small, large, nota }
+enum DotMatrixSize { small, large }
 
 class DotMatrixText extends StatelessWidget {
   final String text;
@@ -121,18 +127,10 @@ class DotMatrixText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, constraints) {
-      // ADAPTIF: kalau parent memberi lebar tak terbatas (misal di dalam Row), JANGAN fallback 320
-      // (itu yang bikin meluber). Pakai lebar natural teks ini sendiri.
-      final dotBase = size == DotMatrixSize.small ? 1.8 : size == DotMatrixSize.nota ? 3.0 : 4.2;
-      final gapBase = size == DotMatrixSize.small ? 1.1 : size == DotMatrixSize.nota ? 1.3 : 1.6;
-      final charGapBase = size == DotMatrixSize.small ? 3.0 : size == DotMatrixSize.nota ? 4.0 : 5.0;
-      final naturalW = text.isEmpty ? 0.0 : text.length * (5 * (dotBase + gapBase) + charGapBase) - charGapBase;
-      final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : naturalW;
+      final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 320.0;
       return CustomPaint(
-        // TINGGI KOTAK HARUS = TINGGI GAMBAR TITIK, kalau tidak baris atas meluber ke baris bawah (angka bertabrakan).
-        // Isi gambar: 7 baris x (dotH + gapY). small: 7 x (1.8+1.1) = 20.3 -> kotak 21. nota: 7 x (3.0+1.3) = 30.1 -> kotak 31. large: 7 x (4.2+1.6) = 40.6 -> kotak 41.
-        size: Size(maxW, size == DotMatrixSize.small ? 21 : size == DotMatrixSize.nota ? 31 : 41),
-        painter: _DotMatrixPainter(text: text, isSmall: size == DotMatrixSize.small, isNota: size == DotMatrixSize.nota, color: color, align: align),
+        size: Size(maxW, size == DotMatrixSize.small ? 22 : 44),
+        painter: _DotMatrixPainter(text: text, isSmall: size == DotMatrixSize.small, color: color, align: align),
       );
     });
   }
@@ -165,35 +163,21 @@ const Map<String, List<String>> _dotMap = {
 class _DotMatrixPainter extends CustomPainter {
   final String text;
   final bool isSmall;
-  final bool isNota;
   final Color color;
   final TextAlign align;
-  _DotMatrixPainter({required this.text, required this.isSmall, this.isNota = false, required this.color, required this.align});
+  _DotMatrixPainter({required this.text, required this.isSmall, required this.color, required this.align});
 
   @override
   void paint(Canvas canvas, Size size) {
     // Atas (small): titik bulat kecil, rapat -> kelihatan titik-titik kayak foto atas
     // Bawah (large): titik kotak memanjang + jarak -> kelihatan garis putus-putus kayak foto bawah
-    var dotW = isSmall ? 1.8 : isNota ? 3.0 : 4.2; // titik small dikecilkan: 2.2 -> 1.8
-    var dotH = isSmall ? 1.8 : isNota ? 3.0 : 4.2; // titik small dikecilkan: 2.2 -> 1.8
-    var gapX = isSmall ? 1.1 : isNota ? 1.3 : 1.6;
-    var gapY = isSmall ? 1.1 : isNota ? 1.3 : 1.6;
-    var charGap = isSmall ? 3.0 : isNota ? 4.0 : 5.0;
-    var charW = 5 * (dotW + gapX);
-    var totalW = text.length * (charW + charGap) - charGap;
-    // MUAT LEBAR: kalau teks lebih lebar dari kotak, kecilkan semua titik proporsional,
-    // jangan dipotong (startX = 0 lama bikin gambar meluber keluar kotak & menumpuk baris bawah).
-    // ADAPTIF: skala = yang paling kecil dari muat-lebar dan muat-tinggi, supaya titik
-    // tersusun rapi di kotak apa pun: layar kalkulator (lebar), sel tabel nota (sempit), PDF.
-    var fit = 1.0;
-    if (totalW > size.width && totalW > 0) fit = size.width / totalW;
-    final naturalH = 7 * (dotH + gapY);
-    if (naturalH > size.height && naturalH > 0) fit = fit < size.height / naturalH ? fit : size.height / naturalH;
-    if (fit < 1.0) {
-      dotW *= fit; dotH *= fit; gapX *= fit; gapY *= fit; charGap *= fit;
-      charW = 5 * (dotW + gapX);
-      totalW = text.length * (charW + charGap) - charGap;
-    }
+    final dotW = isSmall ? 2.2 : 4.2;
+    final dotH = isSmall ? 2.2 : 4.2;
+    final gapX = isSmall ? 1.1 : 1.6;
+    final gapY = isSmall ? 1.1 : 1.6;
+    final charW = 5 * (dotW + gapX);
+    final charGap = isSmall ? 3.0 : 5.0;
+    final totalW = text.length * (charW + charGap) - charGap;
     double startX = 0;
     if (align == TextAlign.right) startX = size.width - totalW;
     if (align == TextAlign.center) startX = (size.width - totalW) / 2;
@@ -223,5 +207,5 @@ class _DotMatrixPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DotMatrixPainter old) => old.text != text || old.color != color || old.isSmall != isSmall || old.isNota != isNota;
+  bool shouldRepaint(covariant _DotMatrixPainter old) => old.text != text || old.color != color || old.isSmall != isSmall;
 }
