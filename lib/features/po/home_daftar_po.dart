@@ -1,5 +1,291 @@
-                        
-import 'dart:async';
+                        _simpanSemuaKeDB();
+                        Navigator.pop(ctx);
+                      },
+                      child: Text(
+                        edit ? 'Update Barang' : 'Simpan Barang',
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    ).then((_) {
+      _diFormTambahBarang = false;
+      _satuanCtrlDialog = null;
+    });
+  }
+
+  Widget tombol(String label, {Color? bg, Color? fg, bool besar = false}) {
+    final isDown = tombolDitekan == label && tekanTombol;
+    final baseColor = bg ?? Colors.white;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.all(4.0),
+        child: GestureDetector(
+          onTapDown: (_) => setState(() {
+            tombolDitekan = label;
+            tekanTombol = true;
+          }),
+          onTapUp: (_) {
+            setState(() => tekanTombol = false);
+            pencet(label);
+          },
+          onTapCancel: () => setState(() => tekanTombol = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 80),
+            height: double.infinity,
+            transform: Matrix4.translationValues(0, isDown ? 2.5 : 0, 0),
+            decoration: BoxDecoration(
+              color: isDown ? baseColor.withValues(alpha: 0.85) : baseColor,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.black26, width: 0.8),
+              boxShadow: isDown
+                  ? []
+                  : [
+                      const BoxShadow(
+                          color: Color(0xFFB8A888),
+                          offset: Offset(0, 4),
+                          blurRadius: 0),
+                      const BoxShadow(
+                          color: Colors.white70,
+                          offset: Offset(0, -1),
+                          blurRadius: 0),
+                    ],
+            ),
+            child: Center(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: besar ? 16 : 14,
+                  fontWeight: FontWeight.w800,
+                  color: fg ?? Colors.black,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final headerKalkulator = Container(
+      color: const Color(0xFF1A1A1A),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      child: Column(children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'BASKORO WINGCHUN',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold),
+            ),
+            GestureDetector(
+              onTap: dialogBabe,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.amber,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white, width: 1.2),
+                ),
+                child: const Text(
+                  'BABE•INFO',
+                  style: TextStyle(
+                      color: Colors.black,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Container(
+          height: 12,
+          decoration: BoxDecoration(
+            color: const Color(0xFF3A2A1A),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: Colors.black54),
+          ),
+          child: Row(
+            children: List.generate(
+              5,
+              (_) => Expanded(
+                child: Container(
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                  color: const Color(0xFF5A3D22),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFFDDE8D0),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.black26),
+          ),
+          child: Column(children: [
+            SizedBox(
+              height: 16,
+              width: double.infinity,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _layarAtasCasio(),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black54,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 36,
+              width: double.infinity,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _layarBawahCasio(),
+                    style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  barangDipilih == null
+                      ? 'Belum pilih barang'
+                      : "${barangDipilih!["nama"]} (${formatRupiah(int.tryParse("${barangDipilih!["harga1"]}") ?? 0)})",
+                  style: const TextStyle(fontSize: 11, color: Colors.black87),
+                ),
+                Text(
+                  '${teksAcuan()}  |  ${teksSaran()}',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: warnaSaran()),
+                ),
+              ],
+            ),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.receipt_long, size: 16),
+              label: const Text('NOTA', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: _tampilNota,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.share, size: 16),
+              label: const Text('SHARE', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1F2A44),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: _kirimWA,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.list_alt, size: 16),
+              label: const Text('PO ITEM', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: () => setState(() {
+                if (poTerbuka) {
+                  _commitSemuaBarisPO();
+                  poTerbuka = false;
+                  _resetKeyboard();
+                } else {
+                  poTerbuka = true;
+                  _tombolKuningAktif = '';
+                  _resetKeyboard();
+                }
+              }),
+            ),
+          ),
+        ]),
+      ]),
+    );
+    return Scaffold(
+      backgroundColor: const Color(0xFF1A1A1A),
+      body: SafeArea(
+        child: poTerbuka
+            ? Column(children: [
+                headerKalkulator,
+                Expanded(child: _panelDaftarItemPO()),
+                if (_modeKeyboard != 0)
+                  SizedBox(
+                    height: 250,
+                    child: Container(
+                      color: const Color(0xFF222222),
+                      child: _areaTombolBawah(),
+                    ),
+                  ),
+              ])
+            : Column(children: [
+                headerKalkulator,
+                _stripTengah(),
+                if (_mrtTerbuka) _stripMRT(),
+                _panelForm(),
+                Expanded(
+                  child: Container(
+                    color: const Color(0xFF222222),
+                    child: _areaTombolBawah(),
+                  ),
+                ),
+              ]),
+      ),
+    );
+  }
+}import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -340,7 +626,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   List<String> antreanKetikan = [];
   bool tekanTombol = false;
   String tombolDitekan = '';
-  Map<String, String>? barangDipilih;
+  Map<String, dynamic>? barangDipilih;
   bool poTerbuka = false;
 
   bool _stripTengahTerbuka = true;
@@ -361,7 +647,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   final TextEditingController _nomorWAC = TextEditingController();
   bool _sembunyiSaranPelanggan = false;
   final List<Map<String, dynamic>> _poTersimpan = [];
-  Map<String, TextEditingController> _poCtrls = {};
+  final Map<String, TextEditingController> _poCtrls = {};
   int _poTerbukaIndex = -1;
 
   final Map<String, TextEditingController> _pecahCtrls = {};
@@ -390,13 +676,13 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return {'dasar': harga, 'bagi': 1};
   }
 
-  Map<String, TextEditingController> _stepCtrls = {};
+  final Map<String, TextEditingController> _stepCtrls = {};
   final Map<String, TextEditingController> _chainCtrls = {};
   final Map<int, List<Map<String, dynamic>>> _poChain = {};
   Map<int, String> _tipeHargaPO = {};
   Map<int, String> _tipeHargaStep = {};
   Set<int> _poTerpilih = {};
-  Set<int> _stepTerpilih = {};
+  final Set<int> _stepTerpilih = {};
   String? _tagKeyboardAktif;
   bool _diFormTambahBarang = false;
 
@@ -1107,33 +1393,33 @@ class _S extends ConsumerState<HomeDaftarPO> {
     final daftar = _daftarPelanggan();
     final diWA = identical(_ctrlKeyboard, _nomorWAC);
     final q = (diWA ? _nomorWAC.text : _pelangganC.text).trim().toLowerCase();
-    bool cocok(Map<String, String> m) {
+    bool cocok(Map<String, dynamic> m) {
       if (q.isEmpty) return true;
       if (diWA) {
-        return m['wa']!.toLowerCase().contains(q) ||
-            m['nama']!.toLowerCase().contains(q);
+        return ('${m['wa'] ?? ''}').toLowerCase().contains(q) ||
+            ('${m['nama'] ?? ''}').toLowerCase().contains(q);
       }
-      return m['nama']!.toLowerCase().contains(q);
+      return ('${m['nama'] ?? ''}').toLowerCase().contains(q);
     }
 
     final hasil = daftar.where(cocok).toList();
-    bool diawali(Map<String, String> m) {
+    bool diawali(Map<String, dynamic> m) {
       if (q.isEmpty) return false;
       if (diWA) {
-        return m['wa']!.toLowerCase().startsWith(q) ||
-            m['nama']!.toLowerCase().startsWith(q);
+        return ('${m['wa'] ?? ''}').toLowerCase().startsWith(q) ||
+            ('${m['nama'] ?? ''}').toLowerCase().startsWith(q);
       }
-      return m['nama']!.toLowerCase().startsWith(q);
+      return ('${m['nama'] ?? ''}').toLowerCase().startsWith(q);
     }
 
     hasil.sort((a, b) => (diawali(b) ? 1 : 0) - (diawali(a) ? 1 : 0));
     return hasil;
   }
 
-  void _pilihSaranPelanggan(Map<String, String> m) {
+  void _pilihSaranPelanggan(Map<String, dynamic> m) {
     setState(() {
-      _pelangganC.text = m['nama'] ?? '';
-      final wa = m['wa'] ?? '';
+      _pelangganC.text = '${m['nama'] ?? ''}';
+      final wa = '${m['wa'] ?? ''}';
       if (wa.isNotEmpty) _nomorWAC.text = wa;
       _sembunyiSaranPelanggan = true;
       _resetKeyboard();
