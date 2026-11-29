@@ -597,9 +597,17 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 5),
-      decoration: const BoxDecoration(
-        color: Color(0xFFFAFAF5),
-        border: Border(bottom: BorderSide(color: Color(0xFF2EBD5A), width: 3)),
+      // FIX tema: strip tengah glossy (gradasi + garis kilau atas).
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFFFFF), Color(0xFFFAFAF5), Color(0xFFE8E8E0)],
+        ),
+        border: Border(
+          top: BorderSide(color: Colors.white.withValues(alpha: 0.8), width: 1),
+          bottom: const BorderSide(color: Color(0xFF2EBD5A), width: 3),
+        ),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -2205,6 +2213,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                   final nomDouble =
                                       (entriVarian[ei]['nominal'] as double);
                                   final nomInt = nomDouble.round();
+                                  final namaVar =
+                                      '${entriVarian[ei]['varian'] ?? ''}'
+                                          .trim();
                                   final satVar =
                                       '${entriVarian[ei]['satuan'] ?? ''}'
                                           .trim();
@@ -2985,7 +2996,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                         ref.read(poProvider.notifier).hapusItem(i);
                         _poTerpilih.remove(i);
                         _geserStateBarisSetelahHapus('po', i);
-                        final chainBaru = <int, List<Map<String, dynamic>>>{};
+                        final chainBaru = <Map<int, List<Map<String, dynamic>>>>{};
                         final tipeBaru = <int, String>{};
                         _poChain.forEach((k, v) {
                           if (k < i) {
@@ -3305,17 +3316,17 @@ class _S extends ConsumerState<HomeDaftarPO> {
             height: double.infinity,
             decoration: BoxDecoration(
               color: Colors.black,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: Colors.black26, width: 0.8),
               boxShadow: const [
                 BoxShadow(
-                    color: Color(0xFFB8A888), offset: Offset(0, 4), blurRadius: 0),
+                    color: Color(0xFFB8A888), offset: Offset(0, 3), blurRadius: 0),
                 BoxShadow(
                     color: Colors.white70, offset: Offset(0, -1), blurRadius: 0),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(10),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Column(
@@ -3571,7 +3582,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return Column(children: [
       Expanded(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 6), // FIX tema: keypad lebih rapat.
           child: Column(children: [
             Expanded(
               child: Row(children: [
@@ -5303,7 +5314,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
     final baseColor = bg ?? Colors.white;
     return Expanded(
       child: Padding(
-        padding: const EdgeInsets.all(4.0),
+        // FIX tema: celah antar tombol 3 (rapat seperti kalkulator asli).
+        padding: const EdgeInsets.all(3.0),
         child: GestureDetector(
           onTapDown: (_) => setState(() {
             tombolDitekan = label;
@@ -5320,14 +5332,14 @@ class _S extends ConsumerState<HomeDaftarPO> {
             transform: Matrix4.translationValues(0, isDown ? 2.5 : 0, 0),
             decoration: BoxDecoration(
               color: isDown ? baseColor.withValues(alpha: 0.85) : baseColor,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: Colors.black26, width: 0.8),
               boxShadow: isDown
                   ? []
                   : [
                       const BoxShadow(
                           color: Color(0xFFB8A888),
-                          offset: Offset(0, 4),
+                          offset: Offset(0, 3),
                           blurRadius: 0),
                       const BoxShadow(
                           color: Colors.white70,
@@ -5356,7 +5368,26 @@ class _S extends ConsumerState<HomeDaftarPO> {
   @override
   Widget build(BuildContext context) {
     final headerKalkulator = Container(
-      color: const Color(0xFF1A1A1A),
+      // FIX tema: efek kaca glossy (gradasi + garis kilau atas). Logika tidak berubah.
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF3A3A3A), Color(0xFF1A1A1A), Color(0xFF101010)],
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border(
+          top: BorderSide(color: Colors.white.withValues(alpha: 0.28), width: 1),
+          bottom: BorderSide(color: Colors.black.withValues(alpha: 0.5), width: 1),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.35),
+            offset: const Offset(0, 3),
+            blurRadius: 6,
+          ),
+        ],
+      ),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
       child: Column(children: [
         Row(
@@ -5395,7 +5426,12 @@ class _S extends ConsumerState<HomeDaftarPO> {
         Container(
           height: 12,
           decoration: BoxDecoration(
-            color: const Color(0xFF3A2A1A),
+            // FIX tema: panel surya glossy.
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF5A3D22), Color(0xFF3A2A1A), Color(0xFF241708)],
+            ),
             borderRadius: BorderRadius.circular(4),
             border: Border.all(color: Colors.black54),
           ),
@@ -5416,7 +5452,12 @@ class _S extends ConsumerState<HomeDaftarPO> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFFDDE8D0),
+            // FIX tema: LCD glossy (atas lebih terang seperti pantulan kaca).
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFF0F7E2), Color(0xFFDDE8D0), Color(0xFFCBDDB8)],
+            ),
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: Colors.black26),
           ),
