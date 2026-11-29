@@ -83,7 +83,7 @@ class _NotaPreviewState extends State<NotaPreview> {
 
   Widget _angkaNota(num v,
       {DotMatrixSize size = DotMatrixSize.small, double maxW = 78}) {
-    final teks = formatRupiah(v.round()).replaceAll('Rp ', '').trim();
+    final teks = formatHasil(v.toDouble());
     const rpW = 16.0;
     final w = (maxW - rpW).clamp(30.0, maxW);
     return Row(
@@ -289,7 +289,7 @@ class _NotaPreviewState extends State<NotaPreview> {
                       // jadi kalau teks lebih lebar dari kotak, titiknya dikecilkan
                       // proporsional, tidak meluber. Tampilan Total tetap tebal/besar.
                       _angkaNota(h.totalAkhir,
-                          size: DotMatrixSize.large, maxW: 96),
+                          size: DotMatrixSize.nota, maxW: 96),
                     ]),
                 _editRow('DP', _dpCtrl),
                 _editRow('Sisa Bayar', _sisaCtrl, onDone: () {
