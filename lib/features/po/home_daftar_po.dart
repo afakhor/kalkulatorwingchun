@@ -2205,9 +2205,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                   final nomDouble =
                                       (entriVarian[ei]['nominal'] as double);
                                   final nomInt = nomDouble.round();
-                                  final namaVar =
-                                      '${entriVarian[ei]['varian'] ?? ''}'
-                                          .trim();
                                   final satVar =
                                       '${entriVarian[ei]['satuan'] ?? ''}'
                                           .trim();
@@ -2988,7 +2985,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                         ref.read(poProvider.notifier).hapusItem(i);
                         _poTerpilih.remove(i);
                         _geserStateBarisSetelahHapus('po', i);
-                        final chainBaru = <Map<int, List<Map<String, dynamic>>>>{};
+                        final chainBaru = <int, List<Map<String, dynamic>>>{};
                         final tipeBaru = <int, String>{};
                         _poChain.forEach((k, v) {
                           if (k < i) {
