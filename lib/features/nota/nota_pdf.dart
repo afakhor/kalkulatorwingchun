@@ -10,9 +10,10 @@ import '../../core/formatter.dart';
 // PDF FAKTUR - layout SAMA PERSIS dengan NotaPreview
 // Batch & ED + Disc HAPUS. Harga = Harga ACUAN (Harga Satuan x Unit). No. Telp = No. WA.
 
-// UI PDF: font lama (Helvetica) -> gaya DotMatrix: Courier monospaced, ukuran disesuaikan kolom.
-// PDF tidak bisa pakai CustomPainter Flutter, jadi pakai Courier yang bentuknya titik-titik rapat & rata kanan.
-pw.TextStyle _dotMatrixPdf({double size = 10, bool bold = false}) => pw.TextStyle(font: pw.Font.courier(), fontSize: size, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
+// FIX gambar: angka PDF pakai font angka kalkulator (Courier monospaced,
+// rata kanan), BUKAN matrixdot. PDF tidak bisa pakai CustomPainter Flutter,
+// jadi Courier yang dipakai sebagai font angka.
+pw.TextStyle _fontAngkaPdf({double size = 10, bool bold = false}) => pw.TextStyle(font: pw.Font.courier(), fontSize: size, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
 String _angkaPdf(num v) => 'Rp ${formatHasil(v.toDouble())}';
 
 Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO WINGCHUN'}) async {
@@ -57,9 +58,10 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
                 pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text('${idx + 1}', textAlign: pw.TextAlign.center)),
                 pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(i.namaBarang)),
                 pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(formatHasil(i.qty.toDouble()), textAlign: pw.TextAlign.center)),
-                pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text('')),
-                pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(i.hargaSatuan), style: _dotMatrixPdf(size: 10))),
-                pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(sub), style: _dotMatrixPdf(size: 10))),
+                // FIX gambar (lingkaran oranye): Satuan di PDF diisi, sama seperti Preview.
+                pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(i.satuan)),
+                pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(i.hargaSatuan), style: _fontAngkaPdf(size: 10))),
+                pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(sub), style: _fontAngkaPdf(size: 10))),
               ]);
             }),
           ],
@@ -70,20 +72,34 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
             pw.Text('Catatan :', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
             pw.Text(po.catatan.isEmpty ? 'Terima kasih. Telah berkurang, semoga sehat selalu.' : po.catatan),
             pw.SizedBox(height: 16),
-            pw.Text('Penerima / Pembeli'),
           ])),
           pw.SizedBox(width: 12),
           pw.SizedBox(width: 220, child: pw.Column(children: [
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Total'), pw.Text(_angkaPdf(h.totalAkhir + po.diskonTotal - po.ongkir), style: _dotMatrixPdf(size: 10))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Diskon'), pw.Text(_angkaPdf(po.diskonTotal), style: _dotMatrixPdf(size: 10))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Pajak'), pw.Text(_angkaPdf(0), style: _dotMatrixPdf(size: 10))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Grand Total', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)), pw.Text(_angkaPdf(h.totalAkhir), style: _dotMatrixPdf(size: 12, bold: true))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('DP'), pw.Text(_angkaPdf(po.dp), style: _dotMatrixPdf(size: 10))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Sisa Bayar'), pw.Text(_angkaPdf(h.sisaBayar), style: _dotMatrixPdf(size: 10))]),
+            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Total'), pw.Text(_angkaPdf(h.totalAkhir + po.diskonTotal - po.ongkir), style: _fontAngkaPdf(size: 10))]),
+            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Diskon'), pw.Text(_angkaPdf(po.diskonTotal), style: _fontAngkaPdf(size: 10))]),
+            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Pajak'), pw.Text(_angkaPdf(0), style: _fontAngkaPdf(size: 10))]),
+            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Grand Total', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)), pw.Text(_angkaPdf(h.totalAkhir), style: _fontAngkaPdf(size: 12, bold: true))]),
+            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('DP'), pw.Text(_angkaPdf(po.dp), style: _fontAngkaPdf(size: 10))]),
+            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Sisa Bayar'), pw.Text(_angkaPdf(h.sisaBayar), style: _fontAngkaPdf(size: 10))]),
           ])),
         ]),
         pw.SizedBox(height: 12),
-        pw.Center(child: pw.Text('Terima kasih')),
+        // FIX gambar (lingkaran biru): blok tanda tangan di PDF, sama seperti Preview.
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+          children: [
+            pw.Column(children: [
+              pw.Text('Penerima,'),
+              pw.SizedBox(height: 28),
+              pw.Text('( ..................... )'),
+            ]),
+            pw.Column(children: [
+              pw.Text('Hormat Kami,'),
+              pw.SizedBox(height: 28),
+              pw.Text('( $namaToko )'),
+            ]),
+          ],
+        ),
       ],
     ),
   ));
