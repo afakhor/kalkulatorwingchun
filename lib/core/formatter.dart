@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 // ============================================================
 // formatter.dart - FINAL MERGED
-// 1. Grouping ribuan backtick ` : 1`000`000, 20`000, 83`333
+// 1. DUA PEMISAH RIBUAN, SESUAI TEMPATNYA:
+//    - Layar kalkulator (formatHasil + DotMatrix) = backtick ` : 1`000`000, 20`000, 83`333
+//    - Tempat lain (formatRupiah: nota, PO, daftar) = titik . : 1.000.000, 20.000, 83.333
 //    FIX grouping dari kanan, bukan kiri. 1`000`000 bukan 1000`000
 // 2. DOT-MATRIX DISPLAY persis foto Casio DJ-120
 //    Atas: titik-titik kecil (dot-matrix 5x7)
@@ -39,6 +41,32 @@ String _groupBacktick(String s) {
   return neg ? '-$hasil' : hasil;
 }
 
+/// Grouping ribuan pakai TITIK, untuk tempat lain (bukan layar kalkulator).
+/// Sama persis algoritmanya dengan _groupBacktick, hanya pemisahnya titik.
+/// 150000 -> 150.000 | 1000000 -> 1.000.000 | -25000 -> -25.000
+String _groupDot(String s) {
+  if (s == 'E' || s.isEmpty) return s;
+  var neg = false;
+  if (s.startsWith('-')) {
+    neg = true;
+    s = s.substring(1);
+  }
+  var dotParts = s.split('.');
+  var integer = dotParts[0].replaceAll(RegExp(r'[^0-9]'), '');
+  if (integer.isEmpty) integer = '0';
+  var rev = integer.split('').reversed.toList();
+  var grouped = <String>[];
+  for (var i = 0; i < rev.length; i++) {
+    if (i > 0 && i % 3 == 0) grouped.add('.');
+    grouped.add(rev[i]);
+  }
+  var hasil = grouped.reversed.join('');
+  if (dotParts.length > 1 && dotParts[1].isNotEmpty) {
+    hasil = '$hasil.${dotParts[1]}';
+  }
+  return neg ? '-$hasil' : hasil;
+}
+
 String formatRupiah(num v) {
   // NaN / tak hingga bukan angka Rupiah -> tampil 0, jangan lempar error.
   // (v.abs().toInt() pada NaN akan throw, test jadi crash.)
@@ -46,9 +74,10 @@ String formatRupiah(num v) {
   if (v == 0) return 'Rp 0';
   var neg = v < 0;
   var absStr = v.abs().toInt().toString();
-  var grouped = _groupBacktick(absStr);
-  // FIX test 'formatRupiah memformat ribuan dengan benar':
-  // minus di DEPAN Rp, bukan di dalam: -25000 -> -Rp 25`000 (bukan 'Rp -25`000').
+  // Tempat lain = TITIK (bukan backtick): 150000 -> Rp 150.000.
+  // Backtick hanya untuk layar kalkulator (formatHasil di bawah).
+  var grouped = _groupDot(absStr);
+  // Minus di DEPAN Rp: -25000 -> -Rp 25.000 (bukan 'Rp -25.000').
   // Kasus positif / 0 tidak berubah.
   return neg ? '-Rp $grouped' : 'Rp $grouped';
 }
