@@ -2522,7 +2522,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                   final nomDouble =
                                       (entriVarian[ei]['nominal'] as double);
                                   final nomInt = nomDouble.round();
-                                  final namaVar =
+                                  final namaVarianTap =
                                       '${entriVarian[ei]['varian'] ?? ''}'
                                           .trim();
                                   final satVar =
@@ -2554,8 +2554,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                     _hargaAcuanVarian = nomDouble > 0
                                         ? nomDouble
                                         : hargaVarAcuan;
-                                    _labelSaranVarian = namaVar.isNotEmpty
-                                        ? '$namaVar • $satVar'
+                                    _labelSaranVarian = namaVarianTap.isNotEmpty
+                                        ? '$namaVarianTap • $satVar'
                                         : satVar;
                                     _hargaLayarDiubah = false;
                                     _qtyMPlus = null;
