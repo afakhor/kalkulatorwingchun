@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
-import '../../widgets/kartu_po.dart';
 import '../../widgets/arsip_po_tree.dart';
 import '../../widgets/po_homescreen_sync.dart';
 import '../calculator/po_calculator.dart';
@@ -383,6 +382,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
   final List<Map<String, dynamic>> _poTersimpan = [];
   final Map<String, TextEditingController> _poCtrls = {};
   int _poTerbukaIndex = -1;
+  int _poBarisTab = 0; // chip tab Baris yang tampil di form PO
+  int _poBarisJumlahTerakhir = 0; // untuk auto-pindah ke baris baru
 
   final Map<String, TextEditingController> _pecahCtrls = {};
   final Map<String, String> _opPecah = {};
@@ -2735,6 +2736,11 @@ class _S extends ConsumerState<HomeDaftarPO> {
         (_ctrlKeyboard == _pelangganC || _ctrlKeyboard == _nomorWAC) &&
             !_sembunyiSaranPelanggan &&
             saran.isNotEmpty;
+    // Chip tab Baris: kalau ada baris baru, otomatis tampilkan baris terbaru.
+    // Kalau baris dihapus sampai tab terlewat, tab diklem ke baris terakhir.
+    if (n > _poBarisJumlahTerakhir) _poBarisTab = n - 1;
+    _poBarisJumlahTerakhir = n;
+    final tabBaris = n == 0 ? 0 : _poBarisTab.clamp(0, n - 1);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
@@ -2953,7 +2959,32 @@ class _S extends ConsumerState<HomeDaftarPO> {
             ),
           ),
         ],
-        const SizedBox(height: 4),
+        if (n > 0) ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (var bi = 0; bi < n; bi++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ActionChip(
+                    label: Text(
+                      'Baris ${bi + 1}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight:
+                            tabBaris == bi ? FontWeight.bold : FontWeight.normal,
+                        color: tabBaris == bi ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    backgroundColor:
+                        tabBaris == bi ? Colors.teal : Colors.white,
+                    onPressed: () => setState(() => _poBarisTab = bi),
+                  ),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 4),
+        ],
         Expanded(
           child: n == 0
               ? const Center(
@@ -2963,8 +2994,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
                   ),
                 )
               : ListView.builder(
-                  itemCount: n,
-                  itemBuilder: (_, i) {
+                  itemCount: 1,
+                  itemBuilder: (_, __) {
+                    final i = tabBaris;
                     final chainPo =
                         _poChain.putIfAbsent(i, () => <Map<String, dynamic>>[]);
                     for (var j = 0; j < chainPo.length; j++) {
