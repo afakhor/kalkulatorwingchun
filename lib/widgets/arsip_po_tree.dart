@@ -12,49 +12,16 @@ import 'package:flutter/material.dart';
 /// `PoDatabase().muatSemuaPo()`, yang tiap PO-nya berisi:
 ///   id, nomor, tanggal, pelanggan, total (double), nomorWA, dicek, items.
 ///
-/// Cara pakai dari HomeDaftarPO (lib/features/po/home_daftar_po.dart):
+/// Cara pakai dari HomeDaftarPO:
 /// ```dart
 /// ArsipPoTree(
-///   daftarPo: _poTersimpan, // sudah dimuat _muatDariDB(), jangan panggil muatSemuaPo() lagi
-///   onEdit: (po) => _muatPO(po), // fungsi yang dipakai onTap KartuPO sekarang:
+///   daftarPo: _daftarPoTersimpan, // hasil PoDatabase().muatSemuaPo()
+///   onEdit: (po) => _bukaPoDariArsip(po), // fungsi yang dipakai tombol PO sekarang:
 ///   //   buka kalkulator langsung menampilkan PO yang termaktub
-///   onPreview: (po) => _tampilNotaTersimpan(po), // lihat fungsi di bawah
-///   onShare: (po) async => await shareNotaPdf(_bangunOrderKartu(po)),
-///   onRefresh: () => _muatDariDB(),
-///   onHapus: (po) async {
-///     final dbId = po['dbId'] as int?;
-///     if (dbId != null) {
-///       try {
-///         await _db.hapusPo(dbId);
-///       } catch (_) {}
-///     }
-///     if (!mounted) return;
-///     setState(() => _poTersimpan.removeWhere((pp) => pp['dbId'] == po['dbId']));
-///   },
+///   onPreview: (po) => _bukaPreviewNota(po), // tampilkan NotaPreview PO itu
+///   onShare: (po) => shareNotaPdf(po), // share PDF ke WA, fungsi yang sudah ada
+///   onRefresh: () => _muatUlangArsip(),
 /// )
-/// ```
-/// Dan tambahkan fungsi ini di HomeDaftarPO, di dekat _tampilNota():
-/// ```dart
-/// void _tampilNotaTersimpan(Map<String, dynamic> po) {
-///   final order = _bangunOrderKartu(po); // Map tersimpan -> PoOrder, sudah ada
-///   showDialog(
-///     context: context,
-///     builder: (ctx) => AlertDialog(
-///       title: Row(children: [
-///         Expanded(child: Text('Nota ${po['nomor'] ?? ''}')),
-///         IconButton(
-///           icon: const Icon(Icons.close),
-///           onPressed: () => Navigator.pop(ctx)),
-///       ]),
-///       content: SingleChildScrollView(
-///         child: NotaPreview(
-///           po: order,
-///           onChanged: (u) => setState(() => _poTerakhir = u),
-///         ),
-///       ),
-///     ),
-///   );
-/// }
 /// ```
 class ArsipPoTree extends StatefulWidget {
   const ArsipPoTree({
