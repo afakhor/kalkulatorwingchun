@@ -1,4 +1,291 @@
-import 'dart:async';
+                        _simpanSemuaKeDB();
+                        Navigator.pop(ctx);
+                      },
+                      child: Text(
+                        edit ? 'Update Barang' : 'Simpan Barang',
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    ).then((_) {
+      _diFormTambahBarang = false;
+      _satuanCtrlDialog = null;
+    });
+  }
+
+  Widget tombol(String label, {Color? bg, Color? fg, bool besar = false}) {
+    final isDown = tombolDitekan == label && tekanTombol;
+    final baseColor = bg ?? Colors.white;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.all(4.0),
+        child: GestureDetector(
+          onTapDown: (_) => setState(() {
+            tombolDitekan = label;
+            tekanTombol = true;
+          }),
+          onTapUp: (_) {
+            setState(() => tekanTombol = false);
+            pencet(label);
+          },
+          onTapCancel: () => setState(() => tekanTombol = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 80),
+            height: double.infinity,
+            transform: Matrix4.translationValues(0, isDown ? 2.5 : 0, 0),
+            decoration: BoxDecoration(
+              color: isDown ? baseColor.withValues(alpha: 0.85) : baseColor,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.black26, width: 0.8),
+              boxShadow: isDown
+                  ? []
+                  : [
+                      const BoxShadow(
+                          color: Color(0xFFB8A888),
+                          offset: Offset(0, 4),
+                          blurRadius: 0),
+                      const BoxShadow(
+                          color: Colors.white70,
+                          offset: Offset(0, -1),
+                          blurRadius: 0),
+                    ],
+            ),
+            child: Center(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: besar ? 16 : 14,
+                  fontWeight: FontWeight.w800,
+                  color: fg ?? Colors.black,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final headerKalkulator = Container(
+      color: const Color(0xFF1A1A1A),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      child: Column(children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'BASKORO WINGCHUN',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold),
+            ),
+            GestureDetector(
+              onTap: dialogBabe,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.amber,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white, width: 1.2),
+                ),
+                child: const Text(
+                  'BABE•INFO',
+                  style: TextStyle(
+                      color: Colors.black,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Container(
+          height: 12,
+          decoration: BoxDecoration(
+            color: const Color(0xFF3A2A1A),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: Colors.black54),
+          ),
+          child: Row(
+            children: List.generate(
+              5,
+              (_) => Expanded(
+                child: Container(
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                  color: const Color(0xFF5A3D22),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFFDDE8D0),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.black26),
+          ),
+          child: Column(children: [
+            SizedBox(
+              height: 16,
+              width: double.infinity,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _layarAtasCasio(),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black54,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 36,
+              width: double.infinity,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _layarBawahCasio(),
+                    style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  barangDipilih == null
+                      ? 'Belum pilih barang'
+                      : "${barangDipilih!["nama"]} (${formatRupiah(int.tryParse("${barangDipilih!["harga1"]}") ?? 0)})",
+                  style: const TextStyle(fontSize: 11, color: Colors.black87),
+                ),
+                Text(
+                  '${teksAcuan()}  |  ${teksSaran()}',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: warnaSaran()),
+                ),
+              ],
+            ),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.receipt_long, size: 16),
+              label: const Text('NOTA', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: _tampilNota,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.share, size: 16),
+              label: const Text('SHARE', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1F2A44),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: _kirimWA,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.list_alt, size: 16),
+              label: const Text('PO ITEM', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: () => setState(() {
+                if (poTerbuka) {
+                  _commitSemuaBarisPO();
+                  poTerbuka = false;
+                  _resetKeyboard();
+                } else {
+                  poTerbuka = true;
+                  _tombolKuningAktif = '';
+                  _resetKeyboard();
+                }
+              }),
+            ),
+          ),
+        ]),
+      ]),
+    );
+    return Scaffold(
+      backgroundColor: const Color(0xFF1A1A1A),
+      body: SafeArea(
+        child: poTerbuka
+            ? Column(children: [
+                headerKalkulator,
+                Expanded(child: _panelDaftarItemPO()),
+                if (_modeKeyboard != 0)
+                  SizedBox(
+                    height: 250,
+                    child: Container(
+                      color: const Color(0xFF222222),
+                      child: _areaTombolBawah(),
+                    ),
+                  ),
+              ])
+            : Column(children: [
+                headerKalkulator,
+                _stripTengah(),
+                if (_mrtTerbuka) _stripMRT(),
+                _panelForm(),
+                Expanded(
+                  child: Container(
+                    color: const Color(0xFF222222),
+                    child: _areaTombolBawah(),
+                  ),
+                ),
+              ]),
+      ),
+    );
+  }
+}import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +294,7 @@ import '../../core/po_database.dart';
 import '../../widgets/kartu_po.dart';
 import '../calculator/po_calculator.dart';
 import '../customer/customer_provider.dart';
+import '../customer/daftar_orang_page.dart';
 import '../nota/nota_pdf.dart';
 import '../nota/nota_preview.dart';
 import 'parse_cepat.dart';
@@ -326,12 +614,18 @@ class _S extends ConsumerState<HomeDaftarPO> {
   double memori = 0;
 
   double? _hargaAcuanVarian;
+  String _labelSaranVarian = '';
   bool _hargaLayarDiubah = false;
 
   double tarifPajak = 11;
   double laciCost = 0;
   double laciSell = 0;
   double laciMargin = 0;
+  // MODE POT KALKULATOR: angka di layar -> tap POT -> ketik % -> layar langsung jadi angka terdiskon.
+  // Contoh: layar 300`000 -> POT -> ketik 10 -> layar langsung 270`000, SEBELUM M+ / M- ditekan.
+  bool _potMenunggu = false; // true = ketikan angka berikutnya adalah % POT, bukan angka baru
+  double _angkaSebelumPot = 0; // angka yang mau didiskon (layar saat POT ditekan)
+  String _potPersenTeks = ''; // % yang sedang diketik (bisa desimal, misal 12.5)
   bool modeAdd2 = false;
   String modeRound = '5/4';
   List<String> antreanKetikan = [];
@@ -393,11 +687,26 @@ class _S extends ConsumerState<HomeDaftarPO> {
   Map<int, String> _tipeHargaPO = {};
   Map<int, String> _tipeHargaStep = {};
   Set<int> _poTerpilih = {};
-  // FIX gambar: form PO tampil 1 kartu (baris aktif). -1 = baris terakhir.
-  int _barisAktifPO = -1;
   final Set<int> _stepTerpilih = {};
   String? _tagKeyboardAktif;
   bool _diFormTambahBarang = false;
+
+  Future<void> _bukaHalamanDaftarOrang() async {
+    final dipilih = await Navigator.of(context).push<Customer>(
+      MaterialPageRoute(
+        builder: (_) => const DaftarOrangPage(),
+      ),
+    );
+    if (dipilih != null && mounted) {
+      setState(() {
+        _pelangganC.text = dipilih.namaOrang;
+        if (dipilih.nomorWA.isNotEmpty) {
+          _nomorWAC.text = dipilih.nomorWA;
+        }
+        _sembunyiSaranPelanggan = true;
+      });
+    }
+  }
 
   void _geserStateBarisSetelahHapus(String tag, int deletedIndex) {
     for (final suffix in ['unit', 'satuanHarga']) {
@@ -597,17 +906,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 5),
-      // FIX tema: strip tengah glossy (gradasi + garis kilau atas).
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFFFFFFF), Color(0xFFFAFAF5), Color(0xFFE8E8E0)],
-        ),
-        border: Border(
-          top: BorderSide(color: Colors.white.withValues(alpha: 0.8), width: 1),
-          bottom: const BorderSide(color: Color(0xFF2EBD5A), width: 3),
-        ),
+      decoration: const BoxDecoration(
+        color: Color(0xFFFAFAF5),
+        border: Border(bottom: BorderSide(color: Color(0xFF2EBD5A), width: 3)),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -628,6 +929,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
             const SizedBox(width: 6),
             _tombolStripRapi(
                 'MARGIN', const Color(0xFF2D7DFF), () => pencet('MARGIN')),
+            const SizedBox(width: 6),
+            _tombolStripRapi(
+                'POT', const Color(0xFF2D7DFF), () => pencet('POT')),
             const SizedBox(width: 6),
             _tombolStripRapi(
                 'CSM CLR', Colors.grey.shade300, () => pencet('CSM CLR')),
@@ -1073,62 +1377,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return itemStr;
   }
 
-  // FIX gambar: nama tampil "NamaBarang => Varian", misal "bar => va".
-  // Satu helper untuk layar, step, PO, dan nota supaya formatnya sama.
-  String _namaTampilDipilih() {
-    if (barangDipilih == null) return '';
-    final v = ('${barangDipilih!['varian'] ?? ''}').trim();
-    return v.isEmpty
-        ? '${barangDipilih!['nama']}'
-        : '${barangDipilih!['nama']} => $v';
-  }
-
-  // Nama baris PO untuk preview layar: nama tersimpan di controller,
-  // fallback ke po.items bila controller belum ada.
-  String _namaBarisPO(int i) {
-    final dariCtrl = (_poCtrls['$i-nama']?.text ?? '').trim();
-    if (dariCtrl.isNotEmpty) return dariCtrl;
-    final items = ref.read(poProvider).items;
-    return i < items.length ? items[i].namaBarang : 'Baris ${i + 1}';
-  }
-
-  // FIX gambar (total): Jumlah SATU baris PO, rumusnya SAMA PERSIS dengan
-  // Jumlah di kartu baris _barisItem: (pecah satuan x pecah unit) lalu
-  // rantai chain, lalu qty. Total = jumlah helper ini untuk semua baris,
-  // jadi Total tidak mungkin beda dengan Jumlah di kartu.
-  double _jumlahBarisPO(int i) {
-    final qty = double.tryParse(
-            (_poCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
-        0;
-    final cHarga = double.tryParse((_poCtrls['$i-harga']?.text ?? '')
-            .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-        0;
-    final psC = _pecahCtrls['po-$i-satuanHarga'];
-    final puC = _pecahCtrls['po-$i-unit'];
-    final satuanNow = psC == null
-        ? cHarga
-        : (double.tryParse(
-                psC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-            cHarga);
-    final unitNow = puC == null
-        ? 1.0
-        : (double.tryParse(
-                puC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-            1.0);
-    final chainHitung = <Map<String, dynamic>>[];
-    final chainPo = _poChain[i] ?? const <Map<String, dynamic>>[];
-    for (var j = 0; j < chainPo.length; j++) {
-      chainHitung.add({
-        'ops': chainPo[j]['ops'],
-        'angka': double.tryParse(
-                (_chainCtrls['po-$i-chain-$j']?.text ?? '')
-                    .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-            0,
-      });
-    }
-    return _hitungChain(satuanNow * unitNow, qty, chainHitung);
-  }
-
   List<Map<String, dynamic>> _daftarPelanggan() {
     final map = <String, String>{};
     for (final c in ref.read(customerProvider)) {
@@ -1433,6 +1681,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
         hasil += angka;
       } else if (ops == '-') {
         hasil -= angka;
+      } else if (ops == 'POT') {
+        // POT = Step diskon: posisi di rantai yang menentukan kapan dipotong.
+        hasil *= (1 - (angka.clamp(0, 100) / 100));
       }
     }
     return hasil;
@@ -1937,7 +2188,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 },
                 onChainOps: (j) {
                   setState(() {
-                    const opsList = ['x', '÷', '+', '-'];
+                    const opsList = ['x', '÷', '+', '-', 'POT'];
                     final cur =
                         (steps[i]['chain'] as List)[j]['ops']?.toString() ??
                             'x';
@@ -2141,18 +2392,16 @@ class _S extends ConsumerState<HomeDaftarPO> {
                             'kategori': b['kategori'].toString(),
                             'harga1': b['harga1'].toString(),
                             'satuan': (b['satuan'] ?? '').toString(),
-                            // FIX gambar: varian baris dasar ikut disimpan.
-                            'varian': '${dasarLS['varian'] ?? ''}',
                             'opPecah': dasarLS['op']?.toString() ?? 'x',
                             'isiSatuan': '${dasarLS['isi']}',
                             'hargaVarian': '${dasarLS['hargaVarian']}',
                           };
                           _hargaAcuanVarian = h1 > 0 ? h1 : null;
+                          _labelSaranVarian = (b['satuan'] ?? '').toString();
                           _hargaLayarDiubah = false;
                           _qtyMPlus = null;
                           adaQtyHitung = false;
-                          // FIX gambar (garis biru): layar "Nama => Varian".
-                          ekspresi = _namaTampilDipilih();
+                          ekspresi = "Saran ${b['nama']}";
                           layar = _groupBacktick(h1.toStringAsFixed(0));
                           entryBaru = true;
                           _resetKeyboard();
@@ -2233,6 +2482,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                     barangDipilih!['kode'] == b['kode']) {
                                   barangDipilih = null;
                                   _hargaAcuanVarian = null;
+                                  _labelSaranVarian = '';
                                   _hargaLayarDiubah = false;
                                 }
                               });
@@ -2272,6 +2522,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                   final nomDouble =
                                       (entriVarian[ei]['nominal'] as double);
                                   final nomInt = nomDouble.round();
+                                  final namaVar =
+                                      '${entriVarian[ei]['varian'] ?? ''}'
+                                          .trim();
                                   final satVar =
                                       '${entriVarian[ei]['satuan'] ?? ''}'
                                           .trim();
@@ -2292,9 +2545,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                       'kategori': b['kategori'].toString(),
                                       'harga1': nomInt.toString(),
                                       'satuan': satVar,
-                                      // FIX gambar: varian yang ditep disimpan.
-                                      'varian':
-                                          '${entriVarian[ei]['varian'] ?? ''}',
                                       'opPecah': opVar,
                                       'isiSatuan':
                                           '${isiVar > 0 ? isiVar : 1.0}',
@@ -2304,14 +2554,16 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                     _hargaAcuanVarian = nomDouble > 0
                                         ? nomDouble
                                         : hargaVarAcuan;
+                                    _labelSaranVarian = namaVar.isNotEmpty
+                                        ? '$namaVar • $satVar'
+                                        : satVar;
                                     _hargaLayarDiubah = false;
                                     _qtyMPlus = null;
                                     adaQtyHitung = false;
                                     opPending = '';
                                     op = '';
-                                    // FIX gambar (garis biru): layar
-                                    // "NamaBarang => Varian", misal "bar => va".
-                                    ekspresi = _namaTampilDipilih();
+                                    ekspresi =
+                                        "Saran ${b['nama']} ($satVar)";
                                     layar = _groupBacktick(
                                         (nomDouble > 0
                                                 ? nomInt
@@ -2455,7 +2707,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 },
                 onChainOps: (j) {
                   setState(() {
-                    const opsList = ['x', '÷', '+', '-'];
+                    const opsList = ['x', '÷', '+', '-', 'POT'];
                     final cur =
                         (steps[i]['chain'] as List)[j]['ops']?.toString() ??
                             'x';
@@ -2726,22 +2978,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
     ]);
   }
 
-  // FIX gambar: form PO tampil 1 kartu saja (seperti centang hijau).
-  // Baris lain tetap ada di PO (bar Total Jumlah menampilkan jumlah baris).
-  // Pindah baris lewat chip Baris 1..n di atas kartu. -1 = baris terakhir.
-  int _indexBarisAktifPO(int n) {
-    if (_barisAktifPO >= 0 && _barisAktifPO < n) return _barisAktifPO;
-    final tag = _tagKeyboardAktif;
-    if (tag != null && tag.startsWith('po-')) {
-      final parts = tag.split('-');
-      if (parts.length >= 2) {
-        final idx = int.tryParse(parts[1]);
-        if (idx != null && idx >= 0 && idx < n) return idx;
-      }
-    }
-    return n - 1;
-  }
-
   Widget _panelDaftarItemPO() {
     ref.watch(customerProvider);
     final po = ref.watch(poProvider);
@@ -2759,11 +2995,15 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 '${it.namaBarang} : ${it.qty} x ${formatRupiah(it.hargaSatuan)} = ${formatRupiah(it.qty * it.hargaSatuan)}');
       }
     }
-    // FIX gambar (total): Total = jumlah _jumlahBarisPO untuk semua baris.
-    // Satu rumus dengan Jumlah di kartu, jadi Total = jumlah Jumlah kartu.
     double total = 0;
     for (var i = 0; i < n; i++) {
-      total += _jumlahBarisPO(i);
+      final qty = double.tryParse(
+              (_poCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
+          0;
+      final harga = double.tryParse((_poCtrls['$i-harga']?.text ?? '')
+              .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+          0;
+      total += qty * harga;
     }
     final saran = _saranPelanggan();
     final tampilSaran =
@@ -2787,6 +3027,15 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 color: Color(0xFF0F5132)),
           ),
           const Spacer(),
+          TextButton.icon(
+            icon: const Icon(Icons.people_alt, size: 16),
+            label: const Text('Orang', style: TextStyle(fontSize: 11)),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              minimumSize: const Size(0, 28),
+            ),
+            onPressed: _bukaHalamanDaftarOrang,
+          ),
           IconButton(
             icon: const Icon(Icons.close),
             tooltip: 'Tutup PO, balik ke keypad',
@@ -2979,47 +3228,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
             ),
           ),
         ],
-        // FIX gambar: chip pindah baris (form hanya tampil 1 kartu).
-        if (n > 1) ...[
-          const SizedBox(height: 4),
-          // FIX gambar: chip Baris bisa digeser kiri-kanan kalau baris banyak.
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Row(children: [
-              for (var bi = 0; bi < n; bi++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    label: Text(
-                      'Baris ${bi + 1}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: _indexBarisAktifPO(n) == bi
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                      ),
-                    ),
-                    backgroundColor: _indexBarisAktifPO(n) == bi
-                        ? Colors.teal.shade100
-                        : Colors.white,
-                    onPressed: () => setState(() {
-                      _barisAktifPO = bi;
-                      _resetKeyboard();
-                      // FIX gambar (lingkaran oranye): layar auto-preview
-                      // Jumlah baris yang ditep. Tap Baris 1 -> preview
-                      // Jumlah Baris 1, tap Baris 2 -> preview Baris 2.
-                      ekspresi = _namaBarisPO(bi);
-                      layar = _groupBacktick(
-                          _jumlahBarisPO(bi).toStringAsFixed(0));
-                      entryBaru = true;
-                    }),
-                  ),
-                ),
-            ]),
-          ),
-        ],
         const SizedBox(height: 4),
         Expanded(
           child: n == 0
@@ -3030,10 +3238,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
                   ),
                 )
               : ListView.builder(
-                  // FIX gambar: form PO tampil 1 kartu (baris aktif), bukan semua baris.
-                  itemCount: 1,
-                  itemBuilder: (_, __) {
-                    final i = _indexBarisAktifPO(n);
+                  itemCount: n,
+                  itemBuilder: (_, i) {
                     final chainPo =
                         _poChain.putIfAbsent(i, () => <Map<String, dynamic>>[]);
                     for (var j = 0; j < chainPo.length; j++) {
@@ -3062,7 +3268,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                         ref.read(poProvider.notifier).hapusItem(i);
                         _poTerpilih.remove(i);
                         _geserStateBarisSetelahHapus('po', i);
-                        final chainBaru = <int, List<Map<String, dynamic>>>{};
+                        final chainBaru = <Map<int, List<Map<String, dynamic>>>>{};
                         final tipeBaru = <int, String>{};
                         _poChain.forEach((k, v) {
                           if (k < i) {
@@ -3100,7 +3306,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                       },
                       onChainOps: (j) {
                         setState(() {
-                          const opsList = ['x', '÷', '+', '-'];
+                          const opsList = ['x', '÷', '+', '-', 'POT'];
                           final cur = (_poChain[i]!)[j]['ops']?.toString() ??
                               'x';
                           (_poChain[i]!)[j]['ops'] = opsList[
@@ -3382,17 +3588,17 @@ class _S extends ConsumerState<HomeDaftarPO> {
             height: double.infinity,
             decoration: BoxDecoration(
               color: Colors.black,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.black26, width: 0.8),
               boxShadow: const [
                 BoxShadow(
-                    color: Color(0xFFB8A888), offset: Offset(0, 3), blurRadius: 0),
+                    color: Color(0xFFB8A888), offset: Offset(0, 4), blurRadius: 0),
                 BoxShadow(
                     color: Colors.white70, offset: Offset(0, -1), blurRadius: 0),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Column(
@@ -3648,7 +3854,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return Column(children: [
       Expanded(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 6), // FIX tema: keypad lebih rapat.
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
           child: Column(children: [
             Expanded(
               child: Row(children: [
@@ -3865,6 +4071,20 @@ class _S extends ConsumerState<HomeDaftarPO> {
     if (persen < 5) return const Color(0xFFB58900);
     if (persen < 15) return Colors.blue;
     return Colors.green;
+  }
+
+  String teksAcuan() {
+    if (hargaAcuan == 0) return '---';
+    final dasar = formatRupiah(hargaAcuan.round());
+    if (_labelSaranVarian.isNotEmpty) {
+      return 'Saran: $dasar ($_labelSaranVarian)';
+    }
+    return 'Saran: $dasar';
+  }
+
+  String teksSaran() {
+    if (hargaAcuan == 0) return '---';
+    return "${persen >= 0 ? '+' : ''}${persen.toStringAsFixed(1)}%";
   }
 
   String _stripBacktick(String s) => s
@@ -4220,8 +4440,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
             ? b
             : b;
     _qtyMPlus = qtyStep;
-    // FIX gambar: nama step/PO/nota = "NamaBarang => Varian".
-    final namaB = barangDipilih == null ? '' : '${_namaTampilDipilih()} : ';
+    final namaB = barangDipilih == null ? '' : '${barangDipilih!["nama"]} : ';
     steps.add({
       'item': '$namaB$ekspresi',
       'rumus': ekspresi,
@@ -4361,6 +4580,37 @@ class _S extends ConsumerState<HomeDaftarPO> {
     }
   }
 
+  // POT = Step diskon di kalkulator. Alur: [angka di layar] -> tap POT -> ketik % -> layar LANGSUNG
+  // jadi angka terdiskon (auto, sebelum M+ / M-). Tap POT 2x = batalkan mode POT.
+  void _pencetPot() {
+    if (_potMenunggu) {
+      _potMenunggu = false;
+      _potPersenTeks = '';
+      layar = formatHasil(_angkaSebelumPot);
+      ekspresi = 'POT dibatalkan';
+      return;
+    }
+    _angkaSebelumPot = _angkaLayar();
+    _potMenunggu = true;
+    _potPersenTeks = '';
+    ekspresi =
+        '${formatHasil(_angkaSebelumPot)} - POT ...% : ketik % lalu M+ / M- / =';
+    entryBaru = true;
+  }
+
+  // Ketikan angka saat mode POT: angka itu adalah %, layar langsung menampilkan angka terdiskon.
+  // Contoh: sebelum POT 300`000, ketik 1 -> 297`000, ketik 0 (jadi 10%) -> 270`000.
+  void _inputAngkaPot(String t) {
+    if (t == '.' && _potPersenTeks.contains('.')) return;
+    if (t != '.' && _potPersenTeks.replaceAll('.', '').length >= 5) return;
+    _potPersenTeks += t;
+    final persen = (double.tryParse(_potPersenTeks) ?? 0).clamp(0, 100);
+    layar = formatHasil(_angkaSebelumPot * (1 - (persen / 100)));
+    ekspresi =
+        '${formatHasil(_angkaSebelumPot)} - POT ${formatHasil(persen)}% = ${formatHasil(_angkaSebelumPot * (1 - (persen / 100)))}';
+    entryBaru = false;
+  }
+
   void _hitungCSM() {
     if (laciCost > 0 && laciMargin > 0 && laciMargin < 100 && laciSell == 0) {
       laciSell = laciCost / (1 - laciMargin / 100);
@@ -4393,6 +4643,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
     laciCost = 0;
     laciSell = 0;
     laciMargin = 0;
+    _potMenunggu = false;
+    _potPersenTeks = '';
     ekspresi = 'COST / SELL / MARGIN direset';
   }
 
@@ -4427,6 +4679,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     }
     HapticFeedback.lightImpact();
     setState(() {
+      if (_potMenunggu && t != 'POT' && !(t.length == 1 && '0123456789.'.contains(t))) { _potMenunggu = false; _potPersenTeks = ''; } // keluar mode POT, hasil diskon tetap di layar
       if (t == 'AC') {
         layar = '0';
         ekspresi = '';
@@ -4442,6 +4695,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
         qtyHitung = 1;
         _qtyMPlus = null;
         _hargaAcuanVarian = null;
+        _labelSaranVarian = '';
         _hargaLayarDiubah = false;
       } else if (t == 'ON/C') {
         layar = '0';
@@ -4475,6 +4729,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
         _pencetSell();
       } else if (t == 'MARGIN') {
         _pencetMargin();
+      } else if (t == 'POT') {
+        _pencetPot();
       } else if (t == 'CSM CLR') {
         _resetCSM();
       } else if (t == 'ROUND') {
@@ -4525,7 +4781,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
               double.tryParse("${barangDipilih!["hargaVarian"]}") ?? 0;
           final idxPoBaru = ref.read(poProvider).items.length;
           final it =
-              parseInputCepat("$qtyAman x ${_namaTampilDipilih()} $harga");
+              parseInputCepat("$qtyAman x ${barangDipilih!["nama"]} $harga");
           if (it != null) {
             ref.read(poProvider.notifier).tambahItem(
                 it.copyWith(satuan: satuanBarang.isEmpty ? 'pcs' : satuanBarang));
@@ -4533,9 +4789,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
           final idxStepBaru = steps.length;
           steps.add({
             'item':
-                "${_namaTampilDipilih()} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
+                "${barangDipilih!["nama"]} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
             'rumus':
-                "${_namaTampilDipilih()} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
+                "${barangDipilih!["nama"]} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
             'harga': harga,
             'qty': qtyAman,
             'jumlah': jumlah,
@@ -4717,7 +4973,11 @@ class _S extends ConsumerState<HomeDaftarPO> {
       } else if (t == '%') {
         _inputPersen();
       } else {
-        _inputAngka(t);
+        if (_potMenunggu) {
+          _inputAngkaPot(t);
+        } else {
+          _inputAngka(t);
+        }
       }
     });
   }
@@ -5381,8 +5641,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     final baseColor = bg ?? Colors.white;
     return Expanded(
       child: Padding(
-        // FIX tema: celah antar tombol 3 (rapat seperti kalkulator asli).
-        padding: const EdgeInsets.all(3.0),
+        padding: const EdgeInsets.all(4.0),
         child: GestureDetector(
           onTapDown: (_) => setState(() {
             tombolDitekan = label;
@@ -5399,14 +5658,14 @@ class _S extends ConsumerState<HomeDaftarPO> {
             transform: Matrix4.translationValues(0, isDown ? 2.5 : 0, 0),
             decoration: BoxDecoration(
               color: isDown ? baseColor.withValues(alpha: 0.85) : baseColor,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.black26, width: 0.8),
               boxShadow: isDown
                   ? []
                   : [
                       const BoxShadow(
                           color: Color(0xFFB8A888),
-                          offset: Offset(0, 3),
+                          offset: Offset(0, 4),
                           blurRadius: 0),
                       const BoxShadow(
                           color: Colors.white70,
@@ -5435,26 +5694,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   @override
   Widget build(BuildContext context) {
     final headerKalkulator = Container(
-      // FIX tema: efek kaca glossy (gradasi + garis kilau atas). Logika tidak berubah.
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF3A3A3A), Color(0xFF1A1A1A), Color(0xFF101010)],
-        ),
-        borderRadius: BorderRadius.circular(12),
-        border: Border(
-          top: BorderSide(color: Colors.white.withValues(alpha: 0.28), width: 1),
-          bottom: BorderSide(color: Colors.black.withValues(alpha: 0.5), width: 1),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            offset: const Offset(0, 3),
-            blurRadius: 6,
-          ),
-        ],
-      ),
+      color: const Color(0xFF1A1A1A),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
       child: Column(children: [
         Row(
@@ -5493,12 +5733,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
         Container(
           height: 12,
           decoration: BoxDecoration(
-            // FIX tema: panel surya glossy.
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF5A3D22), Color(0xFF3A2A1A), Color(0xFF241708)],
-            ),
+            color: const Color(0xFF3A2A1A),
             borderRadius: BorderRadius.circular(4),
             border: Border.all(color: Colors.black54),
           ),
@@ -5519,12 +5754,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            // FIX tema: LCD glossy (atas lebih terang seperti pantulan kaca).
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFFF0F7E2), Color(0xFFDDE8D0), Color(0xFFCBDDB8)],
-            ),
+            color: const Color(0xFFDDE8D0),
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: Colors.black26),
           ),
@@ -5572,9 +5802,15 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 Text(
                   barangDipilih == null
                       ? 'Belum pilih barang'
-                      // FIX gambar: bawah layar "Nama => Varian (Rp ...)".
-                      : "${_namaTampilDipilih()} (Rp ${formatHasil((int.tryParse("${barangDipilih!["harga1"]}") ?? 0).toDouble())})",
+                      : "${barangDipilih!["nama"]} (${formatRupiah(int.tryParse("${barangDipilih!["harga1"]}") ?? 0)})",
                   style: const TextStyle(fontSize: 11, color: Colors.black87),
+                ),
+                Text(
+                  '${teksAcuan()}  |  ${teksSaran()}',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: warnaSaran()),
                 ),
               ],
             ),
@@ -5605,6 +5841,29 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
               ),
               onPressed: _kirimWA,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.list_alt, size: 16),
+              label: const Text('PO ITEM', style: TextStyle(fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: () => setState(() {
+                if (poTerbuka) {
+                  _commitSemuaBarisPO();
+                  poTerbuka = false;
+                  _resetKeyboard();
+                } else {
+                  poTerbuka = true;
+                  _tombolKuningAktif = '';
+                  _resetKeyboard();
+                }
+              }),
             ),
           ),
         ]),
