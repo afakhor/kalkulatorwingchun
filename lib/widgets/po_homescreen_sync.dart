@@ -38,7 +38,11 @@ class PoHomescreenSync {
       final perKastamer = <String, Map<String, List<Map<String, dynamic>>>>{};
       for (final po in daftar) {
         final kastamer = ('${po['pelanggan'] ?? ''}').trim();
-        final kunciKastamer = kastamer.isEmpty ? 'Tanpa Kastamer' : kastamer;
+        // Arsip widget: tanpa nama -> grup 'kastamer'. Data PO-nya tetap
+        // 'Tanpa Nama', jadi form PO / nota / PDF tidak berubah.
+        final kunciKastamer = kastamer.isEmpty || kastamer == 'Tanpa Nama'
+            ? 'kastamer'
+            : kastamer;
         final tanggalMentah = ('${po['tanggal'] ?? ''}').trim();
         final parsed = DateTime.tryParse(tanggalMentah);
         final kunciTanggal = tanggalMentah.isEmpty
@@ -77,7 +81,9 @@ class PoHomescreenSync {
               't': 'p', // daun PO, bisa di-tap
               'dbId': po['dbId'],
               'nomor': '${po['nomor'] ?? ''}',
-              'pelanggan': '${po['pelanggan'] ?? ''}',
+              // Daun PO tampilkan label grupnya, jadi PO tanpa nama di widget
+              // tampil 'kastamer', bukan 'Tanpa Nama'.
+              'pelanggan': entriKastamer.key,
               'total': total,
               'jumlahItem': (po['items'] as List?)?.length ?? 0,
               'dicek': po['dicek'] == true,
