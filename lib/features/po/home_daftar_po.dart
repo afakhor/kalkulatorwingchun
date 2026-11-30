@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
-import '../../widgets/kartu_po.dart';
 import '../../widgets/arsip_po_tree.dart';
+import '../../widgets/kartu_po.dart';
 import '../calculator/po_calculator.dart';
 import '../customer/customer_provider.dart';
 import '../customer/daftar_orang_page.dart';
@@ -2656,36 +2656,28 @@ class _S extends ConsumerState<HomeDaftarPO> {
         ),
       if (_poTersimpan.isNotEmpty)
         Expanded(
-          child: ListView.builder(
-            itemCount: _poTersimpan.length,
-            itemBuilder: (_, i) {
-              final pp = _poTersimpan[i];
-              final orderKartu = _bangunOrderKartu(pp);
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: KartuPO(
-                      po: orderKartu,
-                      onTap: () => _muatPO(pp),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete, size: 20, color: Colors.red),
-                    tooltip: 'Hapus PO tersimpan',
-                    onPressed: () async {
-                      final dbId = pp['dbId'] as int?;
-                      if (dbId != null) {
-                        try {
-                          await _db.hapusPo(dbId);
-                        } catch (_) {}
-                      }
-                      if (!mounted) return;
-                      setState(() => _poTersimpan.removeAt(i));
-                    },
-                  ),
-                ],
-              );
+          child: ArsipPoTree(
+            daftarPo: _poTersimpan,
+            // Edit = fungsi yang dipakai onTap KartuPO: buka kalkulator
+            // langsung menampilkan PO yang termaktub.
+            onEdit: (po) => _muatPO(po),
+            // Preview = dialog NotaPreview dari PoOrder PO tersimpan.
+            onPreview: (po) => _tampilNotaTersimpan(po),
+            // Share = PDF PO itu ke WA, lewat fungsi share yang sudah ada.
+            onShare: (po) async => await shareNotaPdf(_bangunOrderKartu(po)),
+            onRefresh: () => _muatDariDB(),
+            // Hapus = hapus dari database + dari daftar, seperti tombol
+            // hapus di daftar datar lama.
+            onHapus: (po) async {
+              final dbId = po['dbId'] as int?;
+              if (dbId != null) {
+                try {
+                  await _db.hapusPo(dbId);
+                } catch (_) {}
+              }
+              if (!mounted) return;
+              setState(() => _poTersimpan
+                  .removeWhere((pp) => pp['dbId'] == po['dbId']));
             },
           ),
         ),
@@ -3129,6 +3121,30 @@ class _S extends ConsumerState<HomeDaftarPO> {
       messenger
           .showSnackBar(SnackBar(content: Text('Gagal buat nota: $e')));
     }
+  }
+
+  // Preview nota untuk 1 PO tersimpan yang ditap di ArsipPoTree.
+  // PoOrder-nya dirakit _bangunOrderKartu, tampilannya NotaPreview yang sama
+  // seperti _tampilNota().
+  void _tampilNotaTersimpan(Map<String, dynamic> po) {
+    final order = _bangunOrderKartu(po);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(children: [
+          Expanded(child: Text('Nota ${po['nomor'] ?? ''}')),
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.pop(ctx)),
+        ]),
+        content: SingleChildScrollView(
+          child: NotaPreview(
+            po: order,
+            onChanged: (u) => setState(() => _poTerakhir = u),
+          ),
+        ),
+      ),
+    );
   }
 
   void _tampilNota() {
