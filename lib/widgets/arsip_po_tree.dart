@@ -98,7 +98,10 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
     final hasil = <String, Map<String, List<Map<String, dynamic>>>>{};
     for (final po in daftar) {
       final kastamer = ('${po['pelanggan'] ?? ''}').trim();
-      final kunciKastamer = kastamer.isEmpty ? 'Tanpa Kastamer' : kastamer;
+      // Arsip: tanpa nama -> grup 'kastamer'. Data PO-nya tetap 'Tanpa Nama',
+      // jadi yang tampil di form PO / nota / PDF tidak berubah.
+      final kunciKastamer =
+          kastamer.isEmpty || kastamer == 'Tanpa Nama' ? 'kastamer' : kastamer;
       final tanggal = ('${po['tanggal'] ?? ''}').trim();
       final kunciTanggal = tanggal.isEmpty ? 'Tanpa Tanggal' : tanggal;
       hasil.putIfAbsent(kunciKastamer, () => <String, List<Map<String, dynamic>>>{});
@@ -111,7 +114,12 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
 
   bool _kenaCari(Map<String, dynamic> po) {
     if (_cari.isEmpty) return true;
-    final hay = '${po['pelanggan'] ?? ''} ${po['nomor'] ?? ''} '
+    // Cari 'kastamer' juga harus ketemu PO tanpa nama.
+    final labelArsip = ('${po['pelanggan'] ?? ''}').trim().isEmpty ||
+            ('${po['pelanggan'] ?? ''}').trim() == 'Tanpa Nama'
+        ? 'kastamer'
+        : '${po['pelanggan'] ?? ''}';
+    final hay = '$labelArsip ${po['nomor'] ?? ''} '
             '${po['tanggal'] ?? ''}'
         .toLowerCase();
     return hay.contains(_cari);
