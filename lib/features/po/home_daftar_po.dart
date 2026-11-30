@@ -4,8 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
-import '../../widgets/arsip_po_tree.dart';
 import '../../widgets/kartu_po.dart';
+import '../../widgets/arsip_po_tree.dart';
+import '../../widgets/po_homescreen_sync.dart';
 import '../calculator/po_calculator.dart';
 import '../customer/customer_provider.dart';
 import '../customer/daftar_orang_page.dart';
@@ -145,7 +146,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   @override
   void initState() {
     super.initState();
-    _muatDariDB();
+    _muatDariDB().then((_) => _cekPoDariWidget());
   }
 
   void _disposeMapCtrls(Map<String, TextEditingController> map) {
@@ -308,7 +309,21 @@ class _S extends ConsumerState<HomeDaftarPO> {
           }
         }
       });
+      // Arsip selesai dimuat -> kirim snapshot ke homescreen widget Android.
+      PoHomescreenSync.simpan(_poTersimpan);
     } catch (_) {}
+  }
+
+  /// Buka PO yang di-tap di homescreen widget Android.
+  /// Dipanggil sekali sesudah _muatDariDB di initState.
+  /// MainActivity menulis dbId PO itu ke SharedPreferences;
+  /// di sini dibaca sekali (lalu dihapus) dan PO dibuka lewat _muatPO,
+  /// sama seperti onEdit di ArsipPoTree.
+  Future<void> _cekPoDariWidget() async {
+    final dbId = await PoHomescreenSync.ambilPoDibuka();
+    if (dbId == null || !mounted) return;
+    final idx = _poTersimpan.indexWhere((pp) => pp['dbId'] == dbId);
+    if (idx >= 0) _muatPO(_poTersimpan[idx]);
   }
 
   String layar = '0';
@@ -1805,6 +1820,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
       _sembunyiSaranPelanggan = false;
       _resetKeyboard();
     });
+    // PO tersimpan / direvisi -> kirim snapshot baru ke homescreen widget.
+    PoHomescreenSync.simpan(_poTersimpan);
     messenger.showSnackBar(
         SnackBar(content: Text('PO $nomorSimpan tersimpan untuk $pelanggan.')));
   }
@@ -2678,6 +2695,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
               if (!mounted) return;
               setState(() => _poTersimpan
                   .removeWhere((pp) => pp['dbId'] == po['dbId']));
+              // Arsip berubah -> kirim snapshot baru ke homescreen widget.
+              PoHomescreenSync.simpan(_poTersimpan);
             },
           ),
         ),
