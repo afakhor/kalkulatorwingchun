@@ -4,9 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
-import '../../widgets/kartu_po.dart';
-import '../calculator/po_calculator.dart';
 import '../customer/customer_provider.dart';
+import 'po_homescreen_sync.dart';
 import '../customer/daftar_orang_page.dart';
 import '../nota/nota_pdf.dart';
 import '../nota/nota_preview.dart';
@@ -307,6 +306,23 @@ class _S extends ConsumerState<HomeDaftarPO> {
           }
         }
       });
+      // Arsip sudah keisi dari DB -> kirim snapshot ke homescreen widget,
+      // lalu cek apakah aplikasi dibuka dari tap PO di widget.
+      await PoHomescreenSync.simpan(_poTersimpan);
+      if (mounted) await _cekPoDariWidget();
+    } catch (_) {}
+  }
+
+  // Dibuka dari tap PO di homescreen widget: buka PO itu sekali saja.
+  // ambilPoDibuka() menghapus key-nya sesudah dibaca, jadi PO tidak
+  // terbuka berulang tiap aplikasi dibuka.
+  Future<void> _cekPoDariWidget() async {
+    try {
+      final dbId = await PoHomescreenSync.ambilPoDibuka();
+      if (dbId == null || !mounted) return;
+      final idx = _poTersimpan.indexWhere((pp) => pp['dbId'] == dbId);
+      if (idx < 0) return;
+      _poKeIndex(idx);
     } catch (_) {}
   }
 
@@ -1811,6 +1827,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
       _sembunyiSaranPelanggan = false;
       _resetKeyboard();
     });
+    // PO baru / revisi tersimpan -> widget ikut ke-update.
+    await PoHomescreenSync.simpan(_poTersimpan);
     messenger.showSnackBar(
         SnackBar(content: Text('PO $nomorSimpan tersimpan untuk $pelanggan.')));
   }
@@ -2860,6 +2878,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
     }
     if (!mounted) return;
     setState(() => _poTersimpan.removeAt(idx));
+    // PO dihapus dari arsip -> widget ikut ke-update (PO itu hilang).
+    await PoHomescreenSync.simpan(_poTersimpan);
   }
 
   Widget _panelPO() {
