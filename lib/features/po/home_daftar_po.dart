@@ -1073,6 +1073,62 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return itemStr;
   }
 
+  // FIX gambar: nama tampil "NamaBarang => Varian", misal "bar => va".
+  // Satu helper untuk layar, step, PO, dan nota supaya formatnya sama.
+  String _namaTampilDipilih() {
+    if (barangDipilih == null) return '';
+    final v = ('${barangDipilih!['varian'] ?? ''}').trim();
+    return v.isEmpty
+        ? '${barangDipilih!['nama']}'
+        : '${barangDipilih!['nama']} => $v';
+  }
+
+  // Nama baris PO untuk preview layar: nama tersimpan di controller,
+  // fallback ke po.items bila controller belum ada.
+  String _namaBarisPO(int i) {
+    final dariCtrl = (_poCtrls['$i-nama']?.text ?? '').trim();
+    if (dariCtrl.isNotEmpty) return dariCtrl;
+    final items = ref.read(poProvider).items;
+    return i < items.length ? items[i].namaBarang : 'Baris ${i + 1}';
+  }
+
+  // FIX gambar (total): Jumlah SATU baris PO, rumusnya SAMA PERSIS dengan
+  // Jumlah di kartu baris _barisItem: (pecah satuan x pecah unit) lalu
+  // rantai chain, lalu qty. Total = jumlah helper ini untuk semua baris,
+  // jadi Total tidak mungkin beda dengan Jumlah di kartu.
+  double _jumlahBarisPO(int i) {
+    final qty = double.tryParse(
+            (_poCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
+        0;
+    final cHarga = double.tryParse((_poCtrls['$i-harga']?.text ?? '')
+            .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+        0;
+    final psC = _pecahCtrls['po-$i-satuanHarga'];
+    final puC = _pecahCtrls['po-$i-unit'];
+    final satuanNow = psC == null
+        ? cHarga
+        : (double.tryParse(
+                psC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+            cHarga);
+    final unitNow = puC == null
+        ? 1.0
+        : (double.tryParse(
+                puC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+            1.0);
+    final chainHitung = <Map<String, dynamic>>[];
+    final chainPo = _poChain[i] ?? const <Map<String, dynamic>>[];
+    for (var j = 0; j < chainPo.length; j++) {
+      chainHitung.add({
+        'ops': chainPo[j]['ops'],
+        'angka': double.tryParse(
+                (_chainCtrls['po-$i-chain-$j']?.text ?? '')
+                    .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+            0,
+      });
+    }
+    return _hitungChain(satuanNow * unitNow, qty, chainHitung);
+  }
+
   List<Map<String, dynamic>> _daftarPelanggan() {
     final map = <String, String>{};
     for (final c in ref.read(customerProvider)) {
@@ -2085,9 +2141,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
                             'kategori': b['kategori'].toString(),
                             'harga1': b['harga1'].toString(),
                             'satuan': (b['satuan'] ?? '').toString(),
-                            // FIX gambar (lingkaran kuning): varian disimpan
-                            // supaya nama di PO/nota bisa dilengkapi varian.
-                            'varian': '',
+                            // FIX gambar: varian baris dasar ikut disimpan.
+                            'varian': '${dasarLS['varian'] ?? ''}',
                             'opPecah': dasarLS['op']?.toString() ?? 'x',
                             'isiSatuan': '${dasarLS['isi']}',
                             'hargaVarian': '${dasarLS['hargaVarian']}',
@@ -2096,7 +2151,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
                           _hargaLayarDiubah = false;
                           _qtyMPlus = null;
                           adaQtyHitung = false;
-                          ekspresi = "${b['nama']}";
+                          // FIX gambar (garis biru): layar "Nama => Varian".
+                          ekspresi = _namaTampilDipilih();
                           layar = _groupBacktick(h1.toStringAsFixed(0));
                           entryBaru = true;
                           _resetKeyboard();
@@ -2236,8 +2292,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                       'kategori': b['kategori'].toString(),
                                       'harga1': nomInt.toString(),
                                       'satuan': satVar,
-                                      // FIX gambar (lingkaran kuning): varian
-                                      // yang ditep di LS disimpan ke barangDipilih.
+                                      // FIX gambar: varian yang ditep disimpan.
                                       'varian':
                                           '${entriVarian[ei]['varian'] ?? ''}',
                                       'opPecah': opVar,
@@ -2254,8 +2309,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                     adaQtyHitung = false;
                                     opPending = '';
                                     op = '';
-                                    ekspresi =
-                                        "${b['nama']} ($satVar)";
+                                    // FIX gambar (garis biru): layar
+                                    // "NamaBarang => Varian", misal "bar => va".
+                                    ekspresi = _namaTampilDipilih();
                                     layar = _groupBacktick(
                                         (nomDouble > 0
                                                 ? nomInt
@@ -2703,45 +2759,11 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 '${it.namaBarang} : ${it.qty} x ${formatRupiah(it.hargaSatuan)} = ${formatRupiah(it.qty * it.hargaSatuan)}');
       }
     }
-    // FIX gambar (lingkaran merah): Total dihitung dengan rumus yang SAMA
-    // dengan Jumlah di kartu baris: (pecah satuan x pecah unit) lalu rantai
-    // chain, lalu qty. Sebelumnya Total pakai _poCtrls harga (nilai lama,
-    // tidak ikut edit Harga di kartu) dan tanpa unit/chain, makanya tidak
-    // cocok dengan Jumlah di kartu (misal 870jt padahal kartunya 15jt).
+    // FIX gambar (total): Total = jumlah _jumlahBarisPO untuk semua baris.
+    // Satu rumus dengan Jumlah di kartu, jadi Total = jumlah Jumlah kartu.
     double total = 0;
     for (var i = 0; i < n; i++) {
-      final qty = double.tryParse(
-              (_poCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
-          0;
-      final cHarga = double.tryParse((_poCtrls['$i-harga']?.text ?? '')
-              .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-          0;
-      // Pecah satuan & unit: controller yang sama dengan yang dipakai kartu.
-      final psC = _pecahCtrls['po-$i-satuanHarga'];
-      final puC = _pecahCtrls['po-$i-unit'];
-      final satuanNow = psC == null
-          ? cHarga
-          : (double.tryParse(
-                  psC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-              cHarga);
-      final unitNow = puC == null
-          ? 1.0
-          : (double.tryParse(
-                  puC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-              1.0);
-      // Rantai chain: sama seperti kartu (ops + angka dari _chainCtrls).
-      final chainHitung = <Map<String, dynamic>>[];
-      final chainPo = _poChain[i] ?? const <Map<String, dynamic>>[];
-      for (var j = 0; j < chainPo.length; j++) {
-        chainHitung.add({
-          'ops': chainPo[j]['ops'],
-          'angka': double.tryParse(
-                  (_chainCtrls['po-$i-chain-$j']?.text ?? '')
-                      .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-              0,
-        });
-      }
-      total += _hitungChain(satuanNow * unitNow, qty, chainHitung);
+      total += _jumlahBarisPO(i);
     }
     final saran = _saranPelanggan();
     final tampilSaran =
@@ -2960,8 +2982,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
         // FIX gambar: chip pindah baris (form hanya tampil 1 kartu).
         if (n > 1) ...[
           const SizedBox(height: 4),
-          // FIX gambar (lingkaran hijau): chip Baris bisa digeser kiri-kanan
-          // kalau barisnya banyak sampai memenuhi layar.
+          // FIX gambar: chip Baris bisa digeser kiri-kanan kalau baris banyak.
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
@@ -2986,6 +3007,13 @@ class _S extends ConsumerState<HomeDaftarPO> {
                     onPressed: () => setState(() {
                       _barisAktifPO = bi;
                       _resetKeyboard();
+                      // FIX gambar (lingkaran oranye): layar auto-preview
+                      // Jumlah baris yang ditep. Tap Baris 1 -> preview
+                      // Jumlah Baris 1, tap Baris 2 -> preview Baris 2.
+                      ekspresi = _namaBarisPO(bi);
+                      layar = _groupBacktick(
+                          _jumlahBarisPO(bi).toStringAsFixed(0));
+                      entryBaru = true;
                     }),
                   ),
                 ),
@@ -4192,16 +4220,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
             ? b
             : b;
     _qtyMPlus = qtyStep;
-    // FIX gambar (lingkaran kuning): nama di step/PO/nota dilengkapi
-    // varian, misal "test (Merah)". Hanya penamaan tampilan, rumus tetap.
-    final varianB = barangDipilih == null
-        ? ''
-        : ('${barangDipilih!['varian'] ?? ''}').trim();
-    final namaB = barangDipilih == null
-        ? ''
-        : varianB.isEmpty
-            ? '${barangDipilih!['nama']} : '
-            : '${barangDipilih!['nama']} ($varianB) : ';
+    // FIX gambar: nama step/PO/nota = "NamaBarang => Varian".
+    final namaB = barangDipilih == null ? '' : '${_namaTampilDipilih()} : ';
     steps.add({
       'item': '$namaB$ekspresi',
       'rumus': ekspresi,
@@ -4505,7 +4525,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
               double.tryParse("${barangDipilih!["hargaVarian"]}") ?? 0;
           final idxPoBaru = ref.read(poProvider).items.length;
           final it =
-              parseInputCepat("$qtyAman x ${barangDipilih!["nama"]} $harga");
+              parseInputCepat("$qtyAman x ${_namaTampilDipilih()} $harga");
           if (it != null) {
             ref.read(poProvider.notifier).tambahItem(
                 it.copyWith(satuan: satuanBarang.isEmpty ? 'pcs' : satuanBarang));
@@ -4513,9 +4533,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
           final idxStepBaru = steps.length;
           steps.add({
             'item':
-                "${barangDipilih!["nama"]} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
+                "${_namaTampilDipilih()} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
             'rumus':
-                "${barangDipilih!["nama"]} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
+                "${_namaTampilDipilih()} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
             'harga': harga,
             'qty': qtyAman,
             'jumlah': jumlah,
@@ -5552,7 +5572,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 Text(
                   barangDipilih == null
                       ? 'Belum pilih barang'
-                      : "${barangDipilih!["nama"]} (Rp ${formatHasil((int.tryParse("${barangDipilih!["harga1"]}") ?? 0).toDouble())})",
+                      // FIX gambar: bawah layar "Nama => Varian (Rp ...)".
+                      : "${_namaTampilDipilih()} (Rp ${formatHasil((int.tryParse("${barangDipilih!["harga1"]}") ?? 0).toDouble())})",
                   style: const TextStyle(fontSize: 11, color: Colors.black87),
                 ),
               ],
