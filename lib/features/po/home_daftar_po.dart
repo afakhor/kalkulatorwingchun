@@ -4,8 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
-import '../../widgets/arsip_po_tree.dart';
-import '../../widgets/po_homescreen_sync.dart';
+import '../../widgets/kartu_po.dart';
 import '../calculator/po_calculator.dart';
 import '../customer/customer_provider.dart';
 import '../customer/daftar_orang_page.dart';
@@ -145,7 +144,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   @override
   void initState() {
     super.initState();
-    _muatDariDB().then((_) => _cekPoDariWidget());
+    _muatDariDB();
   }
 
   void _disposeMapCtrls(Map<String, TextEditingController> map) {
@@ -308,21 +307,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
           }
         }
       });
-      // Arsip selesai dimuat -> kirim snapshot ke homescreen widget Android.
-      PoHomescreenSync.simpan(_poTersimpan);
     } catch (_) {}
-  }
-
-  /// Buka PO yang di-tap di homescreen widget Android.
-  /// Dipanggil sekali sesudah _muatDariDB di initState.
-  /// MainActivity menulis dbId PO itu ke SharedPreferences;
-  /// di sini dibaca sekali (lalu dihapus) dan PO dibuka lewat _muatPO,
-  /// sama seperti onEdit di ArsipPoTree.
-  Future<void> _cekPoDariWidget() async {
-    final dbId = await PoHomescreenSync.ambilPoDibuka();
-    if (dbId == null || !mounted) return;
-    final idx = _poTersimpan.indexWhere((pp) => pp['dbId'] == dbId);
-    if (idx >= 0) _muatPO(_poTersimpan[idx]);
   }
 
   String layar = '0';
@@ -342,7 +327,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
   double memori = 0;
 
   double? _hargaAcuanVarian;
-  String _labelSaranVarian = '';
   bool _hargaLayarDiubah = false;
 
   double tarifPajak = 11;
@@ -382,8 +366,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
   final List<Map<String, dynamic>> _poTersimpan = [];
   final Map<String, TextEditingController> _poCtrls = {};
   int _poTerbukaIndex = -1;
-  int _poBarisTab = 0; // chip tab Baris yang tampil di form PO
-  int _poBarisJumlahTerakhir = 0; // untuk auto-pindah ke baris baru
 
   final Map<String, TextEditingController> _pecahCtrls = {};
   final Map<String, String> _opPecah = {};
@@ -857,17 +839,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
     void Function(int j)? onChainHapus,
     VoidCallback? onMPlus,
   }) {
-    final qty =
-        double.tryParse(cQty.text.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
-    final chainHitung = <Map<String, dynamic>>[];
-    for (var j = 0; j < chain.length; j++) {
-      chainHitung.add({
-        'ops': chain[j]['ops'],
-        'angka': double.tryParse(
-                chainCtrls[j].text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-            0,
-      });
-    }
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
@@ -933,8 +904,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
             final persenEdit =
                 patokan == 0 ? 0.0 : (satuanNow - patokan) / patokan * 100;
             final acuanUpdate = _acuanDariOp(satuanNow, unitNow, opPecah);
-            final jumlahRantai =
-                _hitungChain(satuanNow * unitNow, qty, chainHitung);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1060,33 +1029,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
                     },
                     child:
                         const Text('Terapkan', style: TextStyle(fontSize: 11)),
-                  ),
-                ]),
-                const SizedBox(height: 4),
-                Row(children: [
-                  Expanded(
-                    child: _fieldBorderAtas(
-                      label: 'Unit / Satuan',
-                      controller: cSatuan,
-                      tag: '$tag-$index-satuan',
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: InputDecorator(
-                      decoration: const InputDecoration(
-                        labelText: 'Jumlah',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                      ),
-                      child: Text(
-                        formatRupiah(jumlahRantai.toInt()),
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.bold),
-                      ),
-                    ),
                   ),
                 ]),
               ],
@@ -1548,13 +1490,27 @@ class _S extends ConsumerState<HomeDaftarPO> {
               (_poCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
           po.items[i].qty.toDouble();
       final step = _poCtrls['$i-step']?.text.trim() ?? '';
+      // Chain baris PO ikut dihitung: tanpa chain hasilnya qty x harga,
+      // dengan chain hasilnya qty x harga lalu op rantai berurutan.
+      final chainHitung = <Map<String, dynamic>>[];
+      final chainRow = _poChain[i] ?? [];
+      for (var j = 0; j < chainRow.length; j++) {
+        chainHitung.add({
+          'ops': (chainRow[j] as Map)['ops']?.toString() ?? 'x',
+          'angka': double.tryParse(
+                  (_chainCtrls['po-$i-chain-$j']?.text ?? '')
+                      .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+              ((chainRow[j] as Map)['angka'] as num?)?.toDouble() ??
+              0,
+        });
+      }
       list.add({
         'nama': nama,
         'harga': harga,
         'satuan': satuan,
         'qty': qty,
         'step': step,
-        'jumlah': qty * harga,
+        'jumlah': _hitungChain(harga, qty, chainHitung),
         'tipeHarga': _tipeHargaPO[i] ?? 'SATUAN',
       });
     }
@@ -1631,6 +1587,26 @@ class _S extends ConsumerState<HomeDaftarPO> {
       });
     }
     _tulisUlangPO(lama);
+    // Step yang punya chain: salin rantai step ke baris PO baru, supaya
+    // hasil step (dengan chain) tidak hilang saat step masuk PO.
+    // Kalau step bergabung ke baris lama (idxSama >= 0), chain tidak
+    // disalin karena chain akan berlaku untuk seluruh qty gabungan.
+    if (idxSama < 0) {
+      final idxBaru = lama.length - 1;
+      final chainStep = (st['chain'] as List?) ?? [];
+      if (chainStep.isNotEmpty) {
+        final salinan = <Map<String, dynamic>>[];
+        for (var j = 0; j < chainStep.length; j++) {
+          final m = chainStep[j] as Map;
+          final angka = (m['angka'] as num?)?.toDouble() ?? 0;
+          salinan.add({'ops': '${m['ops'] ?? 'x'}', 'angka': angka});
+          _chainCtrls['po-$idxBaru-chain-$j']?.dispose();
+          _chainCtrls['po-$idxBaru-chain-$j'] =
+              TextEditingController(text: '$angka');
+        }
+        _poChain[idxBaru] = salinan;
+      }
+    }
     if (idxSama < 0 && pecahSatuanCek > 0 && pecahUnitCek > 0) {
       final idxBaru = lama.length - 1;
       String teksAngka(double v) =>
@@ -1665,6 +1641,19 @@ class _S extends ConsumerState<HomeDaftarPO> {
     }
   }
 
+  // PO tersimpan tidak menyimpan chain, jadi saat memuat PO lain,
+  // chain baris PO lama harus dibersihkan supaya tidak nempel ke PO baru.
+  // (Beda dengan _commitSemuaBarisPO / _riwKePOLangsung yang wajib
+  // mempertahankan chain baris PO yang sedang aktif.)
+  void _bersihkanChainPO() {
+    _poChain.clear();
+    final keys =
+        _chainCtrls.keys.where((k) => k.startsWith('po-')).toList();
+    for (final k in keys) {
+      _chainCtrls.remove(k)?.dispose();
+    }
+  }
+
   void _poKeIndex(int idx) {
     if (idx < 0 || idx >= _poTersimpan.length) return;
     final po = _poTersimpan[idx];
@@ -1679,6 +1668,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
             })
         .toList();
     _tulisUlangPO(items);
+    _bersihkanChainPO();
     _disposeMapCtrls(_poCtrls);
     for (var i = 0; i < items.length; i++) {
       _poCtrls['$i-nama'] = TextEditingController(text: '${items[i]['nama']}');
@@ -1821,8 +1811,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
       _sembunyiSaranPelanggan = false;
       _resetKeyboard();
     });
-    // PO tersimpan / direvisi -> kirim snapshot baru ke homescreen widget.
-    PoHomescreenSync.simpan(_poTersimpan);
     messenger.showSnackBar(
         SnackBar(content: Text('PO $nomorSimpan tersimpan untuk $pelanggan.')));
   }
@@ -1833,6 +1821,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
         .toList();
     setState(() {
       _tulisUlangPO(items);
+      _bersihkanChainPO();
       _disposeMapCtrls(_poCtrls);
       _tipeHargaPO = {};
       for (var i = 0; i < items.length; i++) {
@@ -2118,22 +2107,29 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                 .replaceAll(RegExp(r'[^0-9.]'), '')) ??
                             0;
                         setState(() {
+                          // Varian dasar (grup pertama) untuk format NamaBarang=>varian.
+                          final varianDasar = entriVarian.isNotEmpty
+                              ? '${entriVarian.first['varian'] ?? ''}'.trim()
+                              : '';
                           barangDipilih = {
                             'kode': b['kode'].toString(),
                             'nama': b['nama'].toString(),
                             'kategori': b['kategori'].toString(),
                             'harga1': b['harga1'].toString(),
                             'satuan': (b['satuan'] ?? '').toString(),
+                            'varian': varianDasar,
                             'opPecah': dasarLS['op']?.toString() ?? 'x',
                             'isiSatuan': '${dasarLS['isi']}',
                             'hargaVarian': '${dasarLS['hargaVarian']}',
                           };
                           _hargaAcuanVarian = h1 > 0 ? h1 : null;
-                          _labelSaranVarian = (b['satuan'] ?? '').toString();
                           _hargaLayarDiubah = false;
                           _qtyMPlus = null;
                           adaQtyHitung = false;
-                          ekspresi = "Saran ${b['nama']}";
+                          // Layar atas: NamaBarang=>varian-satuan, tanpa kata "Saran".
+                          ekspresi = varianDasar.isEmpty
+                              ? "${b['nama']}"
+                              : "${b['nama']}=>$varianDasar-${b['satuan']}";
                           layar = _groupBacktick(h1.toStringAsFixed(0));
                           entryBaru = true;
                           _resetKeyboard();
@@ -2214,7 +2210,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                     barangDipilih!['kode'] == b['kode']) {
                                   barangDipilih = null;
                                   _hargaAcuanVarian = null;
-                                  _labelSaranVarian = '';
                                   _hargaLayarDiubah = false;
                                 }
                               });
@@ -2277,6 +2272,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                       'kategori': b['kategori'].toString(),
                                       'harga1': nomInt.toString(),
                                       'satuan': satVar,
+                                      'varian': namaVarianTap,
                                       'opPecah': opVar,
                                       'isiSatuan':
                                           '${isiVar > 0 ? isiVar : 1.0}',
@@ -2286,16 +2282,15 @@ class _S extends ConsumerState<HomeDaftarPO> {
                                     _hargaAcuanVarian = nomDouble > 0
                                         ? nomDouble
                                         : hargaVarAcuan;
-                                    _labelSaranVarian = namaVarianTap.isNotEmpty
-                                        ? '$namaVarianTap • $satVar'
-                                        : satVar;
                                     _hargaLayarDiubah = false;
                                     _qtyMPlus = null;
                                     adaQtyHitung = false;
                                     opPending = '';
                                     op = '';
-                                    ekspresi =
-                                        "Saran ${b['nama']} ($satVar)";
+                                    // Layar atas: NamaBarang=>varian-satuan, tanpa kata "Saran".
+                                    ekspresi = namaVarianTap.isEmpty
+                                        ? "${b['nama']}"
+                                        : "${b['nama']}=>$namaVarianTap-$satVar";
                                     layar = _groupBacktick(
                                         (nomDouble > 0
                                                 ? nomInt
@@ -2645,10 +2640,233 @@ class _S extends ConsumerState<HomeDaftarPO> {
     ]);
   }
 
+  // Arsip PO model folder: pelanggan (biru) > tanggal (kuning) > PO (hijau).
+  // Tap folder yang sudah terbuka = tutup lagi (back), seperti buka folder.
+  String? _arsipPelangganBuka;
+  String? _arsipTanggalBuka;
+
+  String _tanggalArsip(Map<String, dynamic> pp) {
+    final raw = '${pp['tanggal'] ?? ''}';
+    final dt = DateTime.tryParse(raw);
+    if (dt != null) {
+      return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+    }
+    if (raw.length >= 10) return raw.substring(0, 10);
+    return 'Tanpa Tanggal';
+  }
+
+  double _totalArsip(Iterable<Map<String, dynamic>> list) =>
+      list.fold<double>(
+          0, (a, m) => a + ((m['total'] as num?)?.toDouble() ?? 0));
+
+  // Daftar baris arsip yang tampil: folder yang dibuka ikut menampilkan isinya.
+  List<Map<String, dynamic>> _barisArsip() {
+    final hasil = <Map<String, dynamic>>[];
+    final pelangganUrut = <String>[];
+    for (final pp in _poTersimpan) {
+      final nm = '${pp['pelanggan'] ?? 'Tanpa Nama'}'.trim();
+      if (!pelangganUrut.contains(nm)) pelangganUrut.add(nm);
+    }
+    for (final nm in pelangganUrut) {
+      final poPelanggan = <Map<String, dynamic>>[];
+      for (var i = 0; i < _poTersimpan.length; i++) {
+        if ('${_poTersimpan[i]['pelanggan'] ?? 'Tanpa Nama'}'.trim() == nm) {
+          poPelanggan.add(_poTersimpan[i]);
+        }
+      }
+      hasil.add({
+        'jenis': 'pelanggan',
+        'nama': nm,
+        'total': _totalArsip(poPelanggan),
+        'jumlahPo': poPelanggan.length,
+      });
+      if (_arsipPelangganBuka != nm) continue;
+      final tanggalUrut = <String>[];
+      for (final pp in poPelanggan) {
+        final t = _tanggalArsip(pp);
+        if (!tanggalUrut.contains(t)) tanggalUrut.add(t);
+      }
+      for (final t in tanggalUrut) {
+        final poTanggal =
+            poPelanggan.where((pp) => _tanggalArsip(pp) == t).toList();
+        hasil.add({
+          'jenis': 'tanggal',
+          'tanggal': t,
+          'total': _totalArsip(poTanggal),
+          'jumlahPo': poTanggal.length,
+        });
+        if (_arsipTanggalBuka != t) continue;
+        for (var i = 0; i < _poTersimpan.length; i++) {
+          final pp = _poTersimpan[i];
+          if ('${pp['pelanggan'] ?? 'Tanpa Nama'}'.trim() == nm &&
+              _tanggalArsip(pp) == t) {
+            hasil.add({'jenis': 'po', 'idx': i});
+          }
+        }
+      }
+    }
+    return hasil;
+  }
+
+  Widget _folderPelangganArsip(String nama, double total, int jumlahPo) {
+    final buka = _arsipPelangganBuka == nama;
+    return InkWell(
+      onTap: () => setState(() {
+        if (buka) {
+          _arsipPelangganBuka = null;
+          _arsipTanggalBuka = null;
+        } else {
+          _arsipPelangganBuka = nama;
+          _arsipTanggalBuka = null;
+        }
+      }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        margin: const EdgeInsets.only(bottom: 4),
+        decoration: BoxDecoration(
+          color: Colors.blue.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.blue.shade200),
+        ),
+        child: Row(children: [
+          Icon(buka ? Icons.folder_open : Icons.folder,
+              color: Colors.blue.shade700),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(nama,
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+          ),
+          Text('$jumlahPo PO • ${formatRupiah(total.round())}',
+              style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          Icon(buka ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+              color: Colors.blue.shade700),
+        ]),
+      ),
+    );
+  }
+
+  Widget _folderTanggalArsip(String tanggal, double total, int jumlahPo) {
+    final buka = _arsipTanggalBuka == tanggal;
+    return InkWell(
+      onTap: () => setState(() {
+        if (buka) {
+          _arsipTanggalBuka = null;
+        } else {
+          _arsipTanggalBuka = tanggal;
+        }
+      }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        margin: const EdgeInsets.only(left: 16, bottom: 4),
+        decoration: BoxDecoration(
+          color: Colors.amber.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.amber.shade300),
+        ),
+        child: Row(children: [
+          Icon(buka ? Icons.folder_open : Icons.folder,
+              color: Colors.amber.shade800),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(tanggal,
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+          ),
+          Text('$jumlahPo PO • ${formatRupiah(total.round())}',
+              style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          Icon(buka ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+              color: Colors.amber.shade800),
+        ]),
+      ),
+    );
+  }
+
+  Widget _barisPoArsip(Map<String, dynamic> pp, int idx) {
+    final orderKartu = _bangunOrderKartu(pp);
+    final total = (pp['total'] as num?)?.toDouble() ?? 0;
+    return InkWell(
+      onTap: () => _muatPO(pp),
+      child: Container(
+        margin: const EdgeInsets.only(left: 32, bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.green.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.green.shade200),
+        ),
+        child: Row(children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${pp['nomor'] ?? ''}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 13)),
+                Text(
+                    '${orderKartu.items.length} item • ${formatRupiah(total.round())}',
+                    style:
+                        const TextStyle(fontSize: 12, color: Colors.black54)),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit, size: 20, color: Colors.teal),
+            tooltip: 'Edit PO',
+            onPressed: () => _bukaArsipPo(idx, 'edit'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.visibility, size: 20, color: Colors.indigo),
+            tooltip: 'Preview Nota',
+            onPressed: () => _bukaArsipPo(idx, 'preview'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.picture_as_pdf, size: 20, color: Colors.red),
+            tooltip: 'Share PDF ke WA',
+            onPressed: () => _bukaArsipPo(idx, 'pdf'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete, size: 20, color: Colors.red),
+            tooltip: 'Hapus PO tersimpan',
+            onPressed: () => _hapusArsipPo(idx),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  // Aksi baris PO arsip: edit / preview / pdf — ketiganya memuat PO dulu,
+  // sama seperti tap kartu PO lama, lalu jalankan aksi yang diminta.
+  void _bukaArsipPo(int idx, String aksi) {
+    if (idx < 0 || idx >= _poTersimpan.length) return;
+    _poKeIndex(idx);
+    setState(() {
+      poTerbuka = true;
+      _tombolKuningAktif = '';
+      _resetKeyboard();
+    });
+    if (aksi == 'preview') {
+      _tampilNota();
+    } else if (aksi == 'pdf') {
+      _kirimWA();
+    }
+  }
+
+  Future<void> _hapusArsipPo(int idx) async {
+    if (idx < 0 || idx >= _poTersimpan.length) return;
+    final dbId = _poTersimpan[idx]['dbId'] as int?;
+    if (dbId != null) {
+      try {
+        await _db.hapusPo(dbId);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() => _poTersimpan.removeAt(idx));
+  }
+
   Widget _panelPO() {
+    final barisArsip = _barisArsip();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text(
-        'Tap kartu untuk revisi PO di panel PO. Tap 🗑 untuk hapus PO tersimpan.',
+        'Tap folder pelanggan lalu folder tanggal untuk buka arsip PO. Tap folder lagi untuk tutup. Baris PO: tap untuk muat, edit | preview nota | PDF ke WA | hapus.',
         style: TextStyle(fontSize: 11, color: Colors.grey),
       ),
       const SizedBox(height: 8),
@@ -2674,30 +2892,27 @@ class _S extends ConsumerState<HomeDaftarPO> {
         ),
       if (_poTersimpan.isNotEmpty)
         Expanded(
-          child: ArsipPoTree(
-            daftarPo: _poTersimpan,
-            // Edit = fungsi yang dipakai onTap KartuPO: buka kalkulator
-            // langsung menampilkan PO yang termaktub.
-            onEdit: (po) => _muatPO(po),
-            // Preview = dialog NotaPreview dari PoOrder PO tersimpan.
-            onPreview: (po) => _tampilNotaTersimpan(po),
-            // Share = PDF PO itu ke WA, lewat fungsi share yang sudah ada.
-            onShare: (po) async => await shareNotaPdf(_bangunOrderKartu(po)),
-            onRefresh: () => _muatDariDB(),
-            // Hapus = hapus dari database + dari daftar, seperti tombol
-            // hapus di daftar datar lama.
-            onHapus: (po) async {
-              final dbId = po['dbId'] as int?;
-              if (dbId != null) {
-                try {
-                  await _db.hapusPo(dbId);
-                } catch (_) {}
+          child: ListView.builder(
+            itemCount: barisArsip.length,
+            itemBuilder: (_, k) {
+              final baris = barisArsip[k];
+              if (baris['jenis'] == 'pelanggan') {
+                return _folderPelangganArsip(
+                  baris['nama'] as String,
+                  (baris['total'] as num).toDouble(),
+                  baris['jumlahPo'] as int,
+                );
               }
-              if (!mounted) return;
-              setState(() => _poTersimpan
-                  .removeWhere((pp) => pp['dbId'] == po['dbId']));
-              // Arsip berubah -> kirim snapshot baru ke homescreen widget.
-              PoHomescreenSync.simpan(_poTersimpan);
+              if (baris['jenis'] == 'tanggal') {
+                return _folderTanggalArsip(
+                  baris['tanggal'] as String,
+                  (baris['total'] as num).toDouble(),
+                  baris['jumlahPo'] as int,
+                );
+              }
+              final idx = baris['idx'] as int;
+              final pp = _poTersimpan[idx];
+              return _barisPoArsip(pp, idx);
             },
           ),
         ),
@@ -2729,18 +2944,25 @@ class _S extends ConsumerState<HomeDaftarPO> {
       final harga = double.tryParse((_poCtrls['$i-harga']?.text ?? '')
               .replaceAll(RegExp(r'[^0-9.]'), '')) ??
           0;
-      total += qty * harga;
+      final chainHitung = <Map<String, dynamic>>[];
+      final chainRow = _poChain[i] ?? [];
+      for (var j = 0; j < chainRow.length; j++) {
+        chainHitung.add({
+          'ops': (chainRow[j] as Map)['ops']?.toString() ?? 'x',
+          'angka': double.tryParse(
+                  (_chainCtrls['po-$i-chain-$j']?.text ?? '')
+                      .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+              ((chainRow[j] as Map)['angka'] as num?)?.toDouble() ??
+              0,
+        });
+      }
+      total += _hitungChain(harga, qty, chainHitung);
     }
     final saran = _saranPelanggan();
     final tampilSaran =
         (_ctrlKeyboard == _pelangganC || _ctrlKeyboard == _nomorWAC) &&
             !_sembunyiSaranPelanggan &&
             saran.isNotEmpty;
-    // Chip tab Baris: kalau ada baris baru, otomatis tampilkan baris terbaru.
-    // Kalau baris dihapus sampai tab terlewat, tab diklem ke baris terakhir.
-    if (n > _poBarisJumlahTerakhir) _poBarisTab = n - 1;
-    _poBarisJumlahTerakhir = n;
-    final tabBaris = n == 0 ? 0 : _poBarisTab.clamp(0, n - 1);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
@@ -2959,32 +3181,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
             ),
           ),
         ],
-        if (n > 0) ...[
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (var bi = 0; bi < n; bi++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    label: Text(
-                      'Baris ${bi + 1}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight:
-                            tabBaris == bi ? FontWeight.bold : FontWeight.normal,
-                        color: tabBaris == bi ? Colors.white : Colors.black,
-                      ),
-                    ),
-                    backgroundColor:
-                        tabBaris == bi ? Colors.teal : Colors.white,
-                    onPressed: () => setState(() => _poBarisTab = bi),
-                  ),
-                ),
-            ]),
-          ),
-          const SizedBox(height: 4),
-        ],
+        const SizedBox(height: 4),
         Expanded(
           child: n == 0
               ? const Center(
@@ -2994,9 +3191,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
                   ),
                 )
               : ListView.builder(
-                  itemCount: 1,
-                  itemBuilder: (_, __) {
-                    final i = tabBaris;
+                  itemCount: n,
+                  itemBuilder: (_, i) {
                     final chainPo =
                         _poChain.putIfAbsent(i, () => <Map<String, dynamic>>[]);
                     for (var j = 0; j < chainPo.length; j++) {
@@ -3025,7 +3221,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                         ref.read(poProvider.notifier).hapusItem(i);
                         _poTerpilih.remove(i);
                         _geserStateBarisSetelahHapus('po', i);
-                        final chainBaru = <int, List<Map<String, dynamic>>>{};
+                        final chainBaru = <Map<int, List<Map<String, dynamic>>>>{};
                         final tipeBaru = <int, String>{};
                         _poChain.forEach((k, v) {
                           if (k < i) {
@@ -3172,30 +3368,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
       messenger
           .showSnackBar(SnackBar(content: Text('Gagal buat nota: $e')));
     }
-  }
-
-  // Preview nota untuk 1 PO tersimpan yang ditap di ArsipPoTree.
-  // PoOrder-nya dirakit _bangunOrderKartu, tampilannya NotaPreview yang sama
-  // seperti _tampilNota().
-  void _tampilNotaTersimpan(Map<String, dynamic> po) {
-    final order = _bangunOrderKartu(po);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(children: [
-          Expanded(child: Text('Nota ${po['nomor'] ?? ''}')),
-          IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.pop(ctx)),
-        ]),
-        content: SingleChildScrollView(
-          child: NotaPreview(
-            po: order,
-            onChanged: (u) => setState(() => _poTerakhir = u),
-          ),
-        ),
-      ),
-    );
   }
 
   void _tampilNota() {
@@ -3854,19 +4026,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
     return Colors.green;
   }
 
-  String teksAcuan() {
-    if (hargaAcuan == 0) return '---';
-    final dasar = formatRupiah(hargaAcuan.round());
-    if (_labelSaranVarian.isNotEmpty) {
-      return 'Saran: $dasar ($_labelSaranVarian)';
-    }
-    return 'Saran: $dasar';
-  }
-
-  String teksSaran() {
-    if (hargaAcuan == 0) return '---';
-    return "${persen >= 0 ? '+' : ''}${persen.toStringAsFixed(1)}%";
-  }
 
   String _stripBacktick(String s) => s
       .replaceAll('`', '')
@@ -3920,6 +4079,83 @@ class _S extends ConsumerState<HomeDaftarPO> {
       return '$neg2$mantissa $eksponen';
     }
     return _groupBacktick(bersih);
+  }
+
+  // Baris PO yang sedang di-tap: baris yang field-nya lagi aktif di keyboard.
+  int _barisPoTap() {
+    final po = ref.read(poProvider);
+    if (_ctrlKeyboard == null) return -1;
+    for (var i = 0; i < po.items.length; i++) {
+      if (identical(_ctrlKeyboard, _poCtrls['$i-nama']) ||
+          identical(_ctrlKeyboard, _poCtrls['$i-harga']) ||
+          identical(_ctrlKeyboard, _poCtrls['$i-satuan']) ||
+          identical(_ctrlKeyboard, _poCtrls['$i-qty']) ||
+          identical(_ctrlKeyboard, _pecahCtrls['po-$i-satuanHarga']) ||
+          identical(_ctrlKeyboard, _pecahCtrls['po-$i-unit'])) {
+        return i;
+      }
+      for (var j = 0; j < (_poChain[i] ?? []).length; j++) {
+        if (identical(_ctrlKeyboard, _chainCtrls['po-$i-chain-$j'])) return i;
+      }
+    }
+    return -1;
+  }
+
+  // Subtotal baris PO: qty x acuan, lalu rantai step (x/÷/+/-/POT).
+  // Acuan = satuan ÷/x angkaSatuan, sama seperti rumus _bacaBarisPO.
+  double _jumlahBarisPo(int i) {
+    final po = ref.read(poProvider);
+    if (i < 0 || i >= po.items.length) return 0;
+    final acuanLS = _acuanDariLS['po-$i'];
+    final acuanNow = double.tryParse(
+            (_poCtrls['$i-harga']?.text ?? '')
+                .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+        0;
+    final pecah2 = _pecahOtomatis(acuanNow);
+    final satuanDef = acuanLS != null
+        ? (acuanLS['hargaSatuan'] as double)
+        : pecah2['dasar']!;
+    final bagiDef2 = acuanLS != null
+        ? (acuanLS['angkaSatuan'] as double)
+        : pecah2['bagi']!;
+    final satuanNow = double.tryParse(
+            (_pecahCtrls['po-$i-satuanHarga']?.text ?? '')
+                .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+        satuanDef;
+    final unitNow = double.tryParse(
+            (_pecahCtrls['po-$i-unit']?.text ?? '')
+                .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+        bagiDef2;
+    final opPecah = _opPecah['po-$i-op'] ?? 'x';
+    final qty = double.tryParse(
+            (_poCtrls['$i-qty']?.text ?? '')
+                .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+        0;
+    final chainHitung = <Map<String, dynamic>>[];
+    final chain = _poChain[i] ?? [];
+    for (var j = 0; j < chain.length; j++) {
+      chainHitung.add({
+        'ops': chain[j]['ops'],
+        'angka': double.tryParse(
+                (_chainCtrls['po-$i-chain-$j']?.text ?? '')
+                    .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+            0,
+      });
+    }
+    return _hitungChain(
+        _acuanDariOp(satuanNow, unitNow, opPecah), qty, chainHitung);
+  }
+
+  // Teks bawah layar: satuan + preview total baris PO yang di-tap.
+  // Kalau tidak ada baris yang di-tap, tampilkan barang yang dipilih dari LS.
+  String _teksBarisTapLayar() {
+    final idx = _barisPoTap();
+    if (idx >= 0) {
+      final satuan = (_poCtrls['$idx-satuan']?.text ?? '').trim();
+      return '${satuan.isEmpty ? 'pcs' : satuan} • ${formatRupiah(_jumlahBarisPo(idx).round())}';
+    }
+    if (barangDipilih == null) return 'Belum pilih barang';
+    return "${barangDipilih!["nama"]} (${formatRupiah(int.tryParse("${barangDipilih!["harga1"]}") ?? 0)})";
   }
 
   String formatHasil(double v) {
@@ -4385,7 +4621,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     if (t == '.' && _potPersenTeks.contains('.')) return;
     if (t != '.' && _potPersenTeks.replaceAll('.', '').length >= 5) return;
     _potPersenTeks += t;
-    final persen = ((double.tryParse(_potPersenTeks) ?? 0).clamp(0, 100)).toDouble();
+    final persen = (double.tryParse(_potPersenTeks) ?? 0).clamp(0, 100);
     layar = formatHasil(_angkaSebelumPot * (1 - (persen / 100)));
     ekspresi =
         '${formatHasil(_angkaSebelumPot)} - POT ${formatHasil(persen)}% = ${formatHasil(_angkaSebelumPot * (1 - (persen / 100)))}';
@@ -4476,7 +4712,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
         qtyHitung = 1;
         _qtyMPlus = null;
         _hargaAcuanVarian = null;
-        _labelSaranVarian = '';
         _hargaLayarDiubah = false;
       } else if (t == 'ON/C') {
         layar = '0';
@@ -4561,8 +4796,12 @@ class _S extends ConsumerState<HomeDaftarPO> {
           final hargaVarianLS =
               double.tryParse("${barangDipilih!["hargaVarian"]}") ?? 0;
           final idxPoBaru = ref.read(poProvider).items.length;
-          final it =
-              parseInputCepat("$qtyAman x ${barangDipilih!["nama"]} $harga");
+          // Nama baris PO: NamaBarang=>varian (kalau ada varian yang di-tap).
+          final varianTap = "${barangDipilih!["varian"] ?? ''}".trim();
+          final namaPo = varianTap.isEmpty
+              ? "${barangDipilih!["nama"]}"
+              : "${barangDipilih!["nama"]}=>$varianTap";
+          final it = parseInputCepat("$qtyAman x $namaPo $harga");
           if (it != null) {
             ref.read(poProvider.notifier).tambahItem(
                 it.copyWith(satuan: satuanBarang.isEmpty ? 'pcs' : satuanBarang));
@@ -4570,9 +4809,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
           final idxStepBaru = steps.length;
           steps.add({
             'item':
-                "${barangDipilih!["nama"]} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
+                "$namaPo : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
             'rumus':
-                "${barangDipilih!["nama"]} : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
+                "$namaPo : $qtyAman x ${formatRupiah(harga)} = ${formatRupiah(jumlah)}",
             'harga': harga,
             'qty': qtyAman,
             'jumlah': jumlah,
@@ -5535,11 +5774,36 @@ class _S extends ConsumerState<HomeDaftarPO> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFFDDE8D0),
-            borderRadius: BorderRadius.circular(6),
+            // Efek kaca layar kalkulator sungguhan: gradasi kaca + sudut 35.
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFF2F7E6),
+                Color(0xFFDDE8D0),
+                Color(0xFFC9D9AE),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(35),
             border: Border.all(color: Colors.black26),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x40000000),
+                blurRadius: 6,
+                offset: Offset(0, 3),
+              ),
+              BoxShadow(
+                color: Color(0xB3FFFFFF),
+                blurRadius: 2,
+                offset: Offset(0, -1),
+              ),
+            ],
           ),
-          child: Column(children: [
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(35),
+            child: Stack(
+              children: [
+                Column(children: [
             SizedBox(
               height: 16,
               width: double.infinity,
@@ -5577,25 +5841,36 @@ class _S extends ConsumerState<HomeDaftarPO> {
               ),
             ),
             const SizedBox(height: 2),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  barangDipilih == null
-                      ? 'Belum pilih barang'
-                      : "${barangDipilih!["nama"]} (${formatRupiah(int.tryParse("${barangDipilih!["harga1"]}") ?? 0)})",
-                  style: const TextStyle(fontSize: 11, color: Colors.black87),
-                ),
-                Text(
-                  '${teksAcuan()}  |  ${teksSaran()}',
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: warnaSaran()),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _teksBarisTapLayar(),
+                style: const TextStyle(fontSize: 11, color: Colors.black87),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+                ]),
+                // Kilau kaca diagonal 35° di atas layar.
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.center,
+                          colors: [
+                            Color(0x73FFFFFF),
+                            Color(0x00FFFFFF),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
-          ]),
+          ),
         ),
         const SizedBox(height: 6),
         Row(children: [
