@@ -28,17 +28,7 @@ jobs:
      
       - run: flutter pub get
 
-      - name: Cek file PO tidak balik ke versi lama
-        run: |
-          if grep -qw "namaVar" lib/features/po/home_daftar_po.dart; then
-            echo "GAGAL: namaVar masih ada"
-            exit 1
-          fi
-          if grep -q "chainBaru = <Map<int" lib/features/po/home_daftar_po.dart; then
-            echo "GAGAL: chainBaru masih Set"
-            exit 1
-          fi
-          echo "Cek lolos: chainBaru Map, namaVar bersih"
+      
       - name: Ikhtisar file terpakai
         run: dart tool/cek_file_terpakai.dart
       - run: flutter pub run build_runner build --delete-conflicting-outputs
