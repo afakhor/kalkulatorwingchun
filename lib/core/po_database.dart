@@ -24,7 +24,7 @@ import 'package:sqflite/sqflite.dart';
 //                        dimuat lagi saat buka aplikasi — jadi tutup aplikasi tidak hilang.
 class PoDatabase {
   static const _namaFile = 'po_kalkulator.sqlite';
-  static const _versi = 8; // v4: + nama_barang | v5: + harga_acuan/satuan_angka/op_satuan | v6: + tabel barang & step_draf (draf CEK anti-hilang) | v7: + nomor_wa/dicek di po_tersim | v8: + kolom namaOrang/nomorWA di tabel pelanggan (untuk CustomerNotifier)pan, + satuan di item/log/step_draf, + tabel po_draf (PO aktif anti-hilang)
+  static const _versi = 7; // v4: + nama_barang | v5: + harga_acuan/satuan_angka/op_satuan | v6: + tabel barang & step_draf | v7: + harga_list & satuan_per_varian di tabel barang (FIX: Varian 2+ tidak jadi 0 setelah restart)
 
   Future<Database>? _dbFuture;
 
@@ -45,8 +45,6 @@ class PoDatabase {
             'tanggal TEXT NOT NULL, '
             'pelanggan TEXT NOT NULL DEFAULT \'\', '
             'total REAL NOT NULL, '
-            'nomor_wa TEXT NOT NULL DEFAULT \'\', '
-            'dicek INTEGER NOT NULL DEFAULT 0, '
             'dibuat_pada INTEGER NOT NULL)',
           );
           await db.execute(
@@ -62,7 +60,6 @@ class PoDatabase {
             'harga REAL NOT NULL, '
             'qty REAL NOT NULL, '
             'jumlah REAL NOT NULL, '
-            'satuan TEXT NOT NULL DEFAULT \'\', '
             'urutan INTEGER NOT NULL, '
             'FOREIGN KEY (po_id) REFERENCES po_tersimpan (id))',
           );
@@ -78,15 +75,12 @@ class PoDatabase {
             'harga REAL NOT NULL, '
             'qty REAL NOT NULL, '
             'jumlah REAL NOT NULL, '
-            'satuan TEXT NOT NULL DEFAULT \'\', '
             'dibuat_pada INTEGER NOT NULL)',
           );
           await db.execute(
             'CREATE TABLE pelanggan('
             'id INTEGER PRIMARY KEY AUTOINCREMENT, '
             'nama TEXT NOT NULL, '
-            'namaOrang TEXT NOT NULL DEFAULT \'\', '
-            'nomorWA TEXT NOT NULL DEFAULT \'\', '
             'terakhir_dipakai INTEGER NOT NULL)',
           );
           await db.execute(
@@ -106,7 +100,9 @@ class PoDatabase {
             'harga1 TEXT NOT NULL DEFAULT \'\', '
             'satuan TEXT NOT NULL DEFAULT \'sak\', '
             'varian TEXT NOT NULL DEFAULT \'\', '
-            'satuan_list TEXT NOT NULL DEFAULT \'[]\')',
+            'satuan_list TEXT NOT NULL DEFAULT \'[]\', '
+            'harga_list TEXT NOT NULL DEFAULT \'[]\', '
+            'satuan_per_varian TEXT NOT NULL DEFAULT \'[]\')',
           );
           await db.execute(
             'CREATE TABLE step_draf('
@@ -120,19 +116,6 @@ class PoDatabase {
             'harga REAL NOT NULL, '
             'qty REAL NOT NULL, '
             'jumlah REAL NOT NULL, '
-            'satuan TEXT NOT NULL DEFAULT \'\', '
-            'urutan INTEGER NOT NULL)',
-          );
-          // v7: draf PO aktif (PO Recent) — biar tutup aplikasi tidak hilang.
-          await db.execute(
-            'CREATE TABLE po_draf('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'nama TEXT NOT NULL, '
-            'harga REAL NOT NULL, '
-            'qty REAL NOT NULL, '
-            'jumlah REAL NOT NULL, '
-            'satuan TEXT NOT NULL DEFAULT \'\', '
-            'step TEXT NOT NULL DEFAULT \'\', '
             'urutan INTEGER NOT NULL)',
           );
         },
@@ -236,39 +219,15 @@ class PoDatabase {
               'harga REAL NOT NULL, '
               'qty REAL NOT NULL, '
               'jumlah REAL NOT NULL, '
-              'satuan TEXT NOT NULL DEFAULT \'\', '
               'urutan INTEGER NOT NULL)',
             );
           }
           if (oldVersion < 7) {
-            // v7: nomor_wa + dicek di po_tersimpan, satuan di item/log/step_draf, tabel po_draf (PO aktif). DB lama tetap jalan (try/catch + IF NOT EXISTS).
-            try { await db.execute("ALTER TABLE po_tersimpan ADD COLUMN nomor_wa TEXT NOT NULL DEFAULT ''"); } catch (_) {}
-            try { await db.execute('ALTER TABLE po_tersimpan ADD COLUMN dicek INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
-            try { await db.execute("ALTER TABLE po_item_tersimpan ADD COLUMN satuan TEXT NOT NULL DEFAULT ''"); } catch (_) {}
-            try { await db.execute("ALTER TABLE log_step ADD COLUMN satuan TEXT NOT NULL DEFAULT ''"); } catch (_) {}
-            try { await db.execute("ALTER TABLE step_draf ADD COLUMN satuan TEXT NOT NULL DEFAULT ''"); } catch (_) {}
-            await db.execute(
-              'CREATE TABLE IF NOT EXISTS po_draf('
-              'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-              'nama TEXT NOT NULL, '
-              'harga REAL NOT NULL, '
-              'qty REAL NOT NULL, '
-              'jumlah REAL NOT NULL, '
-              'satuan TEXT NOT NULL DEFAULT \'\', '
-              'step TEXT NOT NULL DEFAULT \'\', '
-              'urutan INTEGER NOT NULL)',
-            );
-          }
-          if (oldVersion < 8) {
-            // v8: kolom namaOrang + nomorWA untuk CustomerNotifier.
-            // DB lama (v7 ke bawah) tidak punya 2 kolom ini -> tambah, lalu
-            // isi namaOrang dari kolom 'nama' lama supaya saran lama tidak hilang.
-            // try/catch supaya kalau kolom sudah ada, tidak error.
-            try { await db.execute("ALTER TABLE pelanggan ADD COLUMN namaOrang TEXT NOT NULL DEFAULT ''"); } catch (_) {}
-            try { await db.execute("ALTER TABLE pelanggan ADD COLUMN nomorWA TEXT NOT NULL DEFAULT ''"); } catch (_) {}
-            try {
-              await db.execute("UPDATE pelanggan SET namaOrang = nama WHERE namaOrang IS NULL OR namaOrang = ''");
-            } catch (_) {}
+            // v7 FIX BUG RESTART: DB lama (v6) tidak punya kolom harga_list & satuan_per_varian,
+            // jadi simpanBarang lama membuang Harga Varian 2+ dan satuan per varian.
+            // Tambah kolomnya, jangan hapus tabel / jangan hapus data lama.
+            try { await db.execute("ALTER TABLE barang ADD COLUMN harga_list TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
+            try { await db.execute("ALTER TABLE barang ADD COLUMN satuan_per_varian TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
           }
         });
   }
@@ -287,8 +246,6 @@ class PoDatabase {
         "tanggal": r['tanggal'],
         "pelanggan": r['pelanggan'] ?? '',
         "total": (r['total'] as num).toDouble(),
-        "nomorWA": r['nomor_wa'] ?? '',
-        "dicek": (r['dicek'] as num?)?.toInt() ?? 0,
         "items": items
             .map((e) => {
                   "item": e['item'],
@@ -300,7 +257,6 @@ class PoDatabase {
                   "harga": (e['harga'] as num).toDouble(),
                   "qty": (e['qty'] as num).toDouble(),
                   "jumlah": (e['jumlah'] as num).toDouble(),
-                  "satuan": e['satuan'] ?? '',
                 })
             .toList(),
       });
@@ -314,8 +270,6 @@ class PoDatabase {
     required String pelanggan,
     required double total,
     required List<Map<String, dynamic>> items,
-    String nomorWA = '',
-    bool dicek = false,
   }) async {
     final db = await _database;
     final id = await db.insert('po_tersimpan', {
@@ -323,8 +277,6 @@ class PoDatabase {
       'tanggal': tanggal,
       'pelanggan': pelanggan,
       'total': total,
-      'nomor_wa': nomorWA,
-      'dicek': dicek ? 1 : 0,
       'dibuat_pada': DateTime.now().millisecondsSinceEpoch,
     });
     await _tulisItems(db, id, items);
@@ -337,13 +289,11 @@ class PoDatabase {
     required String pelanggan,
     required double total,
     required List<Map<String, dynamic>> items,
-    String nomorWA = '',
-    bool dicek = false,
   }) async {
     final db = await _database;
     await db.update(
         'po_tersimpan',
-        {'tanggal': tanggal, 'pelanggan': pelanggan, 'total': total, 'nomor_wa': nomorWA, 'dicek': dicek ? 1 : 0},
+        {'tanggal': tanggal, 'pelanggan': pelanggan, 'total': total},
         where: 'id = ?', whereArgs: [id]);
     await db.delete('po_item_tersimpan', where: 'po_id = ?', whereArgs: [id]);
     await _tulisItems(db, id, items);
@@ -370,7 +320,6 @@ class PoDatabase {
         'harga': (e["harga"] as num?)?.toDouble() ?? 0,
         'qty': (e["qty"] as num?)?.toDouble() ?? 0,
         'jumlah': (e["jumlah"] as num?)?.toDouble() ?? 0,
-        'satuan': "${e["satuan"] ?? ''}",
         'urutan': k,
       });
     }
@@ -387,7 +336,6 @@ class PoDatabase {
     required double harga,
     required double qty,
     required double jumlah,
-    String satuan = '',
   }) async {
     final db = await _database;
     return db.insert('log_step', {
@@ -400,7 +348,6 @@ class PoDatabase {
       'harga': harga,
       'qty': qty,
       'jumlah': jumlah,
-      'satuan': satuan,
       'dibuat_pada': DateTime.now().millisecondsSinceEpoch,
     });
   }
@@ -422,7 +369,6 @@ class PoDatabase {
         "harga": (r['harga'] as num).toDouble(),
         "qty": (r['qty'] as num).toDouble(),
         "jumlah": (r['jumlah'] as num).toDouble(),
-        "satuan": r['satuan'] ?? '',
         "tanggal":
             "${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')} ${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}",
       };
@@ -444,11 +390,7 @@ class PoDatabase {
     final db = await _database;
     final rows = await db.query('pelanggan',
         orderBy: 'terakhir_dipakai DESC', limit: 50);
-    return rows.map((r) {
-      final namaOrang = "${r['namaOrang'] ?? ''}".trim();
-      if (namaOrang.isNotEmpty) return namaOrang;
-      return "${r['nama'] ?? ''}";
-    }).toList();
+    return rows.map((r) => "${r['nama']}").toList();
   }
 
   Future<void> simpanPelanggan(String nama) async {
@@ -459,85 +401,10 @@ class PoDatabase {
     final ada = await db.query('pelanggan',
         where: 'LOWER(nama) = ?', whereArgs: [v.toLowerCase()]);
     if (ada.isEmpty) {
-      await db.insert('pelanggan',
-          {'nama': v, 'namaOrang': v, 'nomorWA': '', 'terakhir_dipakai': skrg});
+      await db.insert('pelanggan', {'nama': v, 'terakhir_dipakai': skrg});
     } else {
       await db.update('pelanggan', {'terakhir_dipakai': skrg},
           where: 'id = ?', whereArgs: [ada.first['id']]);
-    }
-  }
-
-  // ===== DATA PELANGGAN (dipakai CustomerNotifier di customer_provider.dart) =====
-  // Signature persis seperti yang dipanggil provider:
-  //   muatDataPelanggan() -> List<Map<String, String>> {id, namaOrang, nomorWA}
-  //   simpanDataPelanggan({id, namaOrang, nomorWA})
-  //   hapusDataPelanggan({id, namaOrang})
-  // Kolom 'id' di SQLite adalah INTEGER PRIMARY KEY, jadi id String dari
-  // provider (microsecondsSinceEpoch, isinya angka) dikonversi ke int.
-  // Kolom 'nama' lama tetap diisi = namaOrang, supaya muatPelanggan() lama
-  // yang dipakai home_daftar_po tetap membaca daftar yang sama.
-  Future<List<Map<String, String>>> muatDataPelanggan() async {
-    final db = await _database;
-    final rows = await db.query('pelanggan', orderBy: 'terakhir_dipakai DESC');
-    return rows.map((r) {
-      final namaOrang = "${r['namaOrang'] ?? ''}".trim();
-      final namaLama = "${r['nama'] ?? ''}".trim();
-      return <String, String>{
-        'id': '${r['id'] ?? ''}',
-        'namaOrang': namaOrang.isNotEmpty ? namaOrang : namaLama,
-        'nomorWA': '${r['nomorWA'] ?? ''}',
-      };
-    }).toList();
-  }
-
-  Future<void> simpanDataPelanggan({
-    required String id,
-    required String namaOrang,
-    required String nomorWA,
-  }) async {
-    final namaTrim = namaOrang.trim();
-    if (namaTrim.isEmpty) return;
-    final db = await _database;
-    final skrg = DateTime.now().millisecondsSinceEpoch;
-    final idInt = int.tryParse(id.trim());
-    final data = <String, Object?>{
-      'nama': namaTrim,
-      'namaOrang': namaTrim,
-      'nomorWA': nomorWA.trim(),
-      'terakhir_dipakai': skrg,
-    };
-    if (idInt != null) data['id'] = idInt;
-    // Cari dulu by id / namaOrang -> update, supaya tidak duplikat.
-    final ada = await db.query('pelanggan',
-        where: idInt != null
-            ? 'id = ? OR LOWER(namaOrang) = ? OR LOWER(nama) = ?'
-            : 'LOWER(namaOrang) = ? OR LOWER(nama) = ?',
-        whereArgs: idInt != null
-            ? [idInt, namaTrim.toLowerCase(), namaTrim.toLowerCase()]
-            : [namaTrim.toLowerCase(), namaTrim.toLowerCase()]);
-    if (ada.isEmpty) {
-      await db.insert('pelanggan', data,
-          conflictAlgorithm: ConflictAlgorithm.replace);
-    } else {
-      await db.update('pelanggan', data,
-          where: 'id = ?', whereArgs: [ada.first['id']]);
-    }
-  }
-
-  Future<void> hapusDataPelanggan({
-    required String id,
-    required String namaOrang,
-  }) async {
-    final db = await _database;
-    final namaTrim = namaOrang.trim();
-    final idInt = int.tryParse(id.trim());
-    if (idInt != null) {
-      await db.delete('pelanggan', where: 'id = ?', whereArgs: [idInt]);
-    }
-    if (namaTrim.isNotEmpty) {
-      await db.delete('pelanggan',
-          where: 'LOWER(namaOrang) = ? OR LOWER(nama) = ?',
-          whereArgs: [namaTrim.toLowerCase(), namaTrim.toLowerCase()]);
     }
   }
 
@@ -576,6 +443,21 @@ class PoDatabase {
         final dec = jsonDecode("${r['satuan_list'] ?? '[]'}");
         if (dec is List) satuanList = dec;
       } catch (_) {}
+      // FIX RESTART: baca hargaList + satuanPerVarian. Kolom lama (DB v6) tidak punya
+      // kolom ini -> fallback '[]', form edit lalu pakai jalur lama (Varian 1 = harga1).
+      // Harga Varian 2+ yang sudah terlanjur tersimpan di DB v6 memang tidak bisa
+      // dipulihkan (tidak pernah ditulis) -> isi ulang sekali lewat Update Barang,
+      // setelah itu tersimpan permanen.
+      List hargaList = [];
+      try {
+        final dec = jsonDecode("${r['harga_list'] ?? '[]'}");
+        if (dec is List) hargaList = dec;
+      } catch (_) {}
+      List satuanPerVarian = [];
+      try {
+        final dec = jsonDecode("${r['satuan_per_varian'] ?? '[]'}");
+        if (dec is List) satuanPerVarian = dec;
+      } catch (_) {}
       return {
         "kode": "${r['kode'] ?? ''}",
         "nama": "${r['nama'] ?? ''}",
@@ -584,6 +466,8 @@ class PoDatabase {
         "satuan": "${r['satuan'] ?? 'sak'}",
         "varian": "${r['varian'] ?? ''}",
         "satuanList": satuanList,
+        "hargaList": hargaList,
+        "satuanPerVarian": satuanPerVarian,
       };
     }).toList();
   }
@@ -600,6 +484,11 @@ class PoDatabase {
         'satuan': "${it["satuan"] ?? 'sak'}",
         'varian': "${it["varian"] ?? ''}",
         'satuan_list': jsonEncode(it["satuanList"] ?? []),
+        // FIX RESTART: simpan harga per varian + satuan per varian.
+        // Tanpa 2 baris ini, form (memori) benar tapi DB hanya simpan harga1,
+        // sehingga setelah restart Varian 2 dibaca harga '' -> 0.
+        'harga_list': jsonEncode(it["hargaList"] ?? []),
+        'satuan_per_varian': jsonEncode(it["satuanPerVarian"] ?? []),
       });
     }
   }
@@ -618,7 +507,6 @@ class PoDatabase {
           "harga": (r['harga'] as num?)?.toDouble() ?? 0,
           "qty": (r['qty'] as num?)?.toDouble() ?? 0,
           "jumlah": (r['jumlah'] as num?)?.toDouble() ?? 0,
-          "satuan": "${r['satuan'] ?? '' }",
         }).toList();
   }
 
@@ -637,43 +525,9 @@ class PoDatabase {
         'harga': (it["harga"] as num?)?.toDouble() ?? 0,
         'qty': (it["qty"] as num?)?.toDouble() ?? 0,
         'jumlah': (it["jumlah"] as num?)?.toDouble() ?? 0,
-        'satuan': "${it["satuan"] ?? ''}",
         'urutan': urutan++,
       });
     }
-  }
-
-  // ===== PO DRAF (PO aktif / PO Recent, belum jadi PO tersimpan) =====
-  // PO aktif disimpan terpisah dari step CEK, biar tutup/buka kalkulator tidak hilang.
-  Future<List<Map<String, dynamic>>> muatPoDraf() async {
-    final db = await _database;
-    final rows = await db.query('po_draf', orderBy: 'urutan ASC');
-    return rows.map((r) => {
-      'nama': r['nama'] ?? '',
-      'harga': (r['harga'] as num?)?.toDouble() ?? 0,
-      'qty': (r['qty'] as num?)?.toDouble() ?? 0,
-      'jumlah': (r['jumlah'] as num?)?.toDouble() ?? 0,
-      'satuan': r['satuan'] ?? '',
-      'step': r['step'] ?? '',
-    }).toList();
-  }
-  Future<void> simpanPoDraf(List<Map<String, dynamic>> items) async {
-    final db = await _database;
-    await db.transaction((txn) async {
-      await txn.delete('po_draf');
-      for (var i = 0; i < items.length; i++) {
-        final it = items[i];
-        await txn.insert('po_draf', {
-          'nama': it['nama'] ?? '',
-          'harga': (it['harga'] as num?)?.toDouble() ?? 0,
-          'qty': (it['qty'] as num?)?.toDouble() ?? 0,
-          'jumlah': (it['jumlah'] as num?)?.toDouble() ?? 0,
-          'satuan': it['satuan'] ?? '',
-          'step': it['step'] ?? '',
-          'urutan': i,
-        });
-      }
-    });
   }
 
   Future<void> close() async {
