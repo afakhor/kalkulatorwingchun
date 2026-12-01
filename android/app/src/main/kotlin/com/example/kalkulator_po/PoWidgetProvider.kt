@@ -1,5 +1,9 @@
-package com.example.kalkulator_po // SAMA dengan MainActivity.kt / applicationId
-// FIX_TAP_FOLDER_V3 — file ini yang bikin folder bisa ditap. Kalau baris ini tidak ada di filemu, berarti file LAMA yang masih kepasang.
+package com.example.kalkulator_po
+// FIX_TAP_FOLDER_V4 — Provider rakit baris widget LANGSUNG, tanpa ListView / RemoteViewsService / fill-in intent.
+// V3 gagal di HP karena klik ListView pakai template + fill-in intent: kalau template kedaluwarsa /
+// launcher tidak meneruskan fill-in, tap diam walaupun semua kode benar. V4 ini tiap baris punya
+// PendingIntent SENDIRI yang eksplisit (action + extra sudah tertanam, tidak ada fill-in).
+// PoWidgetService.kt tidak dipakai lagi — boleh dibiarkan, tidak merusak apa-apa.
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -7,14 +11,11 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
+import org.json.JSONArray
+import org.json.JSONObject
 
-/// Provider homescreen widget Arsip PO.
-/// Folder kastamer / tanggal bisa BUKA-TUTUP seperti arsip in-app:
-/// tap folder -> toggle, tap lagi -> tutup. State buka disimpan di
-/// SharedPreferences 'po_widget_buka' (StringSet 'buka'), dibaca factory.
-/// Tap daun PO membuka aplikasi; MainActivity menyimpan dbId-nya, lalu Dart
-/// (PoHomescreenSync.ambilPoDibuka) membuka PO tersebut lewat _muatPO.
 class PoWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(
@@ -28,10 +29,8 @@ class PoWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        // Klik baris dari ListView: template broadcast + fill-in intent per baris.
         when (intent.action) {
             ACTION_TOGGLE_FOLDER -> {
-                // Tap folder kastamer / tanggal: toggle buka-tutup, lalu refresh.
                 val kunci = intent.getStringExtra(EXTRA_FOLDER) ?: return
                 val prefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
                 val buka = prefs.getStringSet(KEY_BUKA, emptySet())?.toMutableSet()
@@ -43,9 +42,6 @@ class PoWidgetProvider : AppWidgetProvider() {
             }
             ACTION_BUKA_PO, ACTION_EDIT_PO, ACTION_PREVIEW_PO,
             ACTION_PDF_PO, ACTION_HAPUS_PO -> {
-                // Tap baris / tombol PO: teruskan ke MainActivity dengan
-                // action yang SAMA (buka/edit/preview/pdf/hapus) + po_dbid,
-                // supaya MainActivity + Dart tahu aksi mana yang diminta.
                 val buka = Intent(context, MainActivity::class.java).apply {
                     action = intent.action
                     putExtra(EXTRA_PO_DBID, intent.getIntExtra(EXTRA_PO_DBID, -1))
@@ -56,7 +52,6 @@ class PoWidgetProvider : AppWidgetProvider() {
             }
         }
         super.onReceive(context, intent)
-        // Dipanggil saat Flutter kirim broadcast update lewat MethodChannel.
         if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(
@@ -77,6 +72,7 @@ class PoWidgetProvider : AppWidgetProvider() {
         const val EXTRA_PO_DBID = "po_dbid"
         const val PREFS_BUKA = "po_widget_buka"
         const val KEY_BUKA = "buka"
+        const val MAKS_BARIS = 40
 
         fun refreshSemua(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -86,6 +82,28 @@ class PoWidgetProvider : AppWidgetProvider() {
             for (id in ids) updateAppWidget(context, manager, id)
         }
 
+        // PendingIntent per baris: requestCode UNIK per baris/tombol, kalau sama
+        // Android menimpa PendingIntent lama dan semua baris jadi kirim extra yang sama.
+        private fun klikBaris(
+            context: Context,
+            requestCode: Int,
+            action: String,
+            kunci: String?,
+            dbId: Int
+        ): PendingIntent {
+            val isi = Intent(context, PoWidgetProvider::class.java).apply {
+                this.action = action
+                if (kunci != null) putExtra(EXTRA_FOLDER, kunci)
+                putExtra(EXTRA_PO_DBID, dbId)
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                isi,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
         fun updateAppWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
@@ -93,27 +111,7 @@ class PoWidgetProvider : AppWidgetProvider() {
         ) {
             val views = RemoteViews(context.packageName, R.layout.po_widget_layout)
 
-            // Daftar PO: RemoteViewsService yang membaca snapshot JSON.
-            val serviceIntent = Intent(context, PoWidgetService::class.java)
-            views.setRemoteAdapter(R.id.daftar_po, serviceIntent)
-            views.setEmptyView(R.id.daftar_po, R.id.widget_kosong)
-
-            // Template klik SEMUA baris: broadcast ke provider ini.
-            // Tiap baris mengisi action + extra sendiri lewat fill-in intent:
-            // folder -> ACTION_TOGGLE_FOLDER, PO -> ACTION_BUKA_PO.
-            // FLAG_IMMUTABLE wajib di Android 12+ (API 31).
-            val klikTemplate = Intent(context, PoWidgetProvider::class.java).apply {
-                action = "PO_WIDGET_KLIK_BARIS"
-            }
-            val klikPending = PendingIntent.getBroadcast(
-                context,
-                0,
-                klikTemplate,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setPendingIntentTemplate(R.id.daftar_po, klikPending)
-
-            // Header: tap buka aplikasi biasa (tanpa PO tertentu).
+            // Header: tap buka aplikasi biasa.
             val bukaApp = PendingIntent.getActivity(
                 context,
                 1,
@@ -122,9 +120,183 @@ class PoWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_header, bukaApp)
 
+            // Baca snapshot + state buka (logika filter SAMA dengan arsip in-app).
+            val prefs = context.getSharedPreferences(
+                "FlutterSharedPreferences", Context.MODE_PRIVATE
+            )
+            val mentah = prefs.getString("flutter.po_widget_data", null)
+            val bukaPrefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
+            val buka = bukaPrefs.getStringSet(KEY_BUKA, emptySet()) ?: emptySet()
+
+            val tampil = JSONArray()
+            var totalRows = 0
+            if (!mentah.isNullOrEmpty()) {
+                try {
+                    val data = JSONObject(mentah)
+                    val rows = data.optJSONArray("rows") ?: JSONArray()
+                    totalRows = rows.length()
+                    var kastamerAktif = ""
+                    var tanggalAktif = ""
+                    var kastamerBuka = false
+                    var tanggalBuka = false
+                    for (i in 0 until rows.length()) {
+                        val row = rows.optJSONObject(i) ?: continue
+                        when (row.optString("t", "")) {
+                            "k" -> {
+                                kastamerAktif = row.optString("nama", "")
+                                tanggalAktif = ""
+                                kastamerBuka = buka.contains("k:$kastamerAktif")
+                                tanggalBuka = false
+                                tampil.put(row)
+                            }
+                            "d" -> {
+                                tanggalAktif = row.optString("tanggal", "")
+                                tanggalBuka = kastamerBuka &&
+                                    buka.contains("d:$kastamerAktif|$tanggalAktif")
+                                if (kastamerBuka) tampil.put(row)
+                            }
+                            else -> {
+                                if (kastamerBuka && tanggalBuka) tampil.put(row)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Snapshot rusak: tampilkan kosong, jangan crash widget.
+                }
+            }
+
+            // Rakit baris satu per satu ke LinearLayout daftar_statis.
+            views.removeAllViews(R.id.daftar_statis)
+            val jumlah = minOf(tampil.length(), MAKS_BARIS)
+            var kastamerBaris = ""
+            for (pos in 0 until jumlah) {
+                val row = tampil.optJSONObject(pos) ?: continue
+                when (row.optString("t", "")) {
+                    "k" -> {
+                        val nama = row.optString("nama", "")
+                        kastamerBaris = nama
+                        val terbuka = buka.contains("k:$nama")
+                        val baris = RemoteViews(
+                            context.packageName, R.layout.po_widget_row_kastamer
+                        )
+                        baris.setTextViewText(
+                            R.id.row_kastamer_nama,
+                            if (nama.isEmpty()) "kastamer" else nama
+                        )
+                        baris.setTextViewText(
+                            R.id.row_kastamer_total, rupiah(row.optDouble("total", 0.0))
+                        )
+                        baris.setTextViewText(
+                            R.id.row_kastamer_panah, if (terbuka) "\u25BC" else "\u25B6"
+                        )
+                        // Klik LANGSUNG, tanpa fill-in: action + kunci sudah di dalam PendingIntent.
+                        baris.setOnClickPendingIntent(
+                            R.id.baris_kastamer,
+                            klikBaris(context, 1000 + pos, ACTION_TOGGLE_FOLDER, "k:$nama", -1)
+                        )
+                        views.addView(R.id.daftar_statis, baris)
+                    }
+                    "d" -> {
+                        val tanggal = row.optString("tanggal", "")
+                        val kunci = "d:$kastamerBaris|$tanggal"
+                        val terbuka = buka.contains(kunci)
+                        val baris = RemoteViews(
+                            context.packageName, R.layout.po_widget_row_tanggal
+                        )
+                        baris.setTextViewText(R.id.row_tanggal_teks, tanggal)
+                        baris.setTextViewText(
+                            R.id.row_tanggal_total,
+                            "${row.optInt("jumlahPo", 0)} PO \u2022 ${rupiah(row.optDouble("total", 0.0))}"
+                        )
+                        baris.setTextViewText(
+                            R.id.row_tanggal_panah, if (terbuka) "\u25BC" else "\u25B6"
+                        )
+                        baris.setOnClickPendingIntent(
+                            R.id.baris_tanggal,
+                            klikBaris(context, 1000 + pos, ACTION_TOGGLE_FOLDER, kunci, -1)
+                        )
+                        views.addView(R.id.daftar_statis, baris)
+                    }
+                    else -> {
+                        val nomor = row.optString("nomor", "")
+                        val dbId = row.optInt("dbId", -1)
+                        val dicek = row.optBoolean("dicek", false)
+                        val baris = RemoteViews(
+                            context.packageName, R.layout.po_widget_row_po
+                        )
+                        baris.setTextViewText(
+                            R.id.row_po_nomor,
+                            if (nomor.isEmpty()) "(tanpa nomor)" else nomor
+                        )
+                        baris.setTextViewText(
+                            R.id.row_po_sub,
+                            "${row.optInt("jumlahItem", 0)} item \u2022 ${rupiah(row.optDouble("total", 0.0))}"
+                        )
+                        baris.setTextViewText(
+                            R.id.row_po_status, if (dicek) "\u2713" else "\u25CB"
+                        )
+                        baris.setOnClickPendingIntent(
+                            R.id.bariss_po,
+                            klikBaris(context, 2000 + pos * 10, ACTION_BUKA_PO, null, dbId)
+                        )
+                        baris.setOnClickPendingIntent(
+                            R.id.row_po_edit,
+                            klikBaris(context, 2000 + pos * 10 + 1, ACTION_EDIT_PO, null, dbId)
+                        )
+                        baris.setOnClickPendingIntent(
+                            R.id.row_po_preview,
+                            klikBaris(context, 2000 + pos * 10 + 2, ACTION_PREVIEW_PO, null, dbId)
+                        )
+                        baris.setOnClickPendingIntent(
+                            R.id.row_po_pdf,
+                            klikBaris(context, 2000 + pos * 10 + 3, ACTION_PDF_PO, null, dbId)
+                        )
+                        baris.setOnClickPendingIntent(
+                            R.id.row_po_hapus,
+                            klikBaris(context, 2000 + pos * 10 + 4, ACTION_HAPUS_PO, null, dbId)
+                        )
+                        views.addView(R.id.daftar_statis, baris)
+                    }
+                }
+            }
+
+            // Kalau baris kebanyakan, beri tahu sisanya ada di aplikasi.
+            if (tampil.length() > MAKS_BARIS) {
+                val sisa = RemoteViews(context.packageName, R.layout.po_widget_row_tanggal)
+                sisa.setTextViewText(
+                    R.id.row_tanggal_teks,
+                    "…dan ${tampil.length() - MAKS_BARIS} baris lagi — buka aplikasi"
+                )
+                sisa.setTextViewText(R.id.row_tanggal_total, "")
+                sisa.setTextViewText(R.id.row_tanggal_panah, "")
+                views.addView(R.id.daftar_statis, sisa)
+            }
+
+            val kosong = tampil.length() == 0
+            views.setViewVisibility(
+                R.id.widget_kosong, if (kosong) View.VISIBLE else View.GONE
+            )
+            views.setViewVisibility(
+                R.id.daftar_statis, if (kosong) View.GONE else View.VISIBLE
+            )
+
             appWidgetManager.updateAppWidget(appWidgetId, views)
-            // Beri tahu ListView bahwa datanya berubah.
-            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.daftar_po)
+        }
+
+        private fun rupiah(v: Double): String {
+            val bulat = v.toLong()
+            val s = bulat.toString()
+            val b = StringBuilder()
+            var hitung = 0
+            for (i in s.length - 1 downTo 0) {
+                b.append(s[i])
+                hitung++
+                if (hitung == 3 && i != 0) {
+                    b.append('.')
+                    hitung = 0
+                }
+            }
+            return "Rp " + b.reverse().toString()
         }
     }
 }
