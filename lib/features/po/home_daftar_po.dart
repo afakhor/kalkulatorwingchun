@@ -326,7 +326,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
       if (aksi == 'hapus') {
         _hapusArsipPo(idx);
       } else if (aksi == 'edit' || aksi == 'preview' || aksi == 'pdf') {
-        _bukaArsipPo(idx, aksi);
+        _bukaArsipPo(idx, aksi!);
       } else {
         _poKeIndex(idx);
       }
