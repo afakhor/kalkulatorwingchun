@@ -2735,26 +2735,21 @@ class _S extends ConsumerState<HomeDaftarPO> {
           _arsipTanggalBuka = null;
         }
       }),
+      // Baris kastamer arsip in-app: BUKAN folder. Tampilan folder hanya
+      // untuk widget homescreen. Di sini baris datar biasa, tap buka/tutup.
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         margin: const EdgeInsets.only(bottom: 4),
-        decoration: BoxDecoration(
-          color: Colors.blue.shade50,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.blue.shade200),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: Colors.black12)),
         ),
         child: Row(children: [
-          Icon(buka ? Icons.folder_open : Icons.folder,
-              color: Colors.blue.shade700),
-          const SizedBox(width: 8),
           Expanded(
             child: Text(nama,
                 style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
           Text('$jumlahPo PO • ${formatRupiah(total.round())}',
               style: const TextStyle(fontSize: 12, color: Colors.black54)),
-          Icon(buka ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
-              color: Colors.blue.shade700),
         ]),
       ),
     );
@@ -5787,22 +5782,11 @@ class _S extends ConsumerState<HomeDaftarPO> {
           ),
         ),
         const SizedBox(height: 4),
+        // Layar kalkulator: BUKAN rounded radius 35, tapi bentuk miring ___/
+        // sudut 35 derajat: sisi kanan miring, atas lebih lebar dari bawah.
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            // Efek kaca layar kalkulator sungguhan: gradasi kaca + sudut 35.
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color(0xFFF2F7E6),
-                Color(0xFFDDE8D0),
-                Color(0xFFC9D9AE),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(35),
-            border: Border.all(color: Colors.black26),
-            boxShadow: const [
+          decoration: const BoxDecoration(
+            boxShadow: [
               BoxShadow(
                 color: Color(0x40000000),
                 blurRadius: 6,
@@ -5815,9 +5799,23 @@ class _S extends ConsumerState<HomeDaftarPO> {
               ),
             ],
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(35),
-            child: Stack(
+          child: ClipPath(
+            clipper: _ClipMiring35(),
+            child: Container(
+              // Padding kanan 64: teks kanan tidak terpotong sisi miring.
+              padding: const EdgeInsets.fromLTRB(10, 6, 64, 6),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFFF2F7E6),
+                    Color(0xFFDDE8D0),
+                    Color(0xFFC9D9AE),
+                  ],
+                ),
+              ),
+              child: Stack(
               children: [
                 Column(children: [
             SizedBox(
@@ -5888,6 +5886,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
             ),
           ),
         ),
+        ),
         const SizedBox(height: 6),
         Row(children: [
           Expanded(
@@ -5913,29 +5912,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
               ),
               onPressed: _kirimWA,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.list_alt, size: 16),
-              label: const Text('PO ITEM', style: TextStyle(fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0F766E),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-              ),
-              onPressed: () => setState(() {
-                if (poTerbuka) {
-                  _commitSemuaBarisPO();
-                  poTerbuka = false;
-                  _resetKeyboard();
-                } else {
-                  poTerbuka = true;
-                  _tombolKuningAktif = '';
-                  _resetKeyboard();
-                }
-              }),
             ),
           ),
         ]),
@@ -5974,9 +5950,31 @@ class _S extends ConsumerState<HomeDaftarPO> {
   }
 }
 
+// Clipper layar kalkulator: jajar genjang miring ___/ sudut 35 derajat.
+// Sisi kanan miring: atas lebih lebar dari bawah. 1 / tan(35°) = 1.4281.
+class _ClipMiring35 extends CustomClipper<Path> {
+  const _ClipMiring35();
+  @override
+  Path getClip(Size size) {
+    final dx = size.height * 1.4281;
+    return Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width - dx, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_ClipMiring35 oldClipper) => false;
+}
+
 // Jembatan Flutter -> homescreen widget Android. Sengaja ditaruh di file
 // ini (bukan file terpisah) supaya home_daftar_po.dart cukup 1 file saja:
 // tidak ada lagi error uri_does_not_exist kalau file pendamping lupa ke-copy.
+
+
+
 
 
 /// Jembatan Flutter -> homescreen widget Android.
