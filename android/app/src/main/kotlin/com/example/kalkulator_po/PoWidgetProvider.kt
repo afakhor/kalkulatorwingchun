@@ -1,5 +1,5 @@
 package com.example.kalkulator_po
-// FIX_TAP_FOLDER_V4 — Provider rakit baris widget LANGSUNG, tanpa ListView / RemoteViewsService / fill-in intent.
+// FIX_TAP_FOLDER_V5_HALAMAN — Provider rakit baris widget LANGSUNG, tanpa ListView / RemoteViewsService / fill-in intent.
 // V3 gagal di HP karena klik ListView pakai template + fill-in intent: kalau template kedaluwarsa /
 // launcher tidak meneruskan fill-in, tap diam walaupun semua kode benar. V4 ini tiap baris punya
 // PendingIntent SENDIRI yang eksplisit (action + extra sudah tertanam, tidak ada fill-in).
@@ -40,6 +40,16 @@ class PoWidgetProvider : AppWidgetProvider() {
                 refreshSemua(context)
                 return
             }
+            ACTION_HALAMAN_SEBELUMNYA, ACTION_HALAMAN_BERIKUTNYA -> {
+                // Tombol halaman: geser halaman, simpan, refresh. Jumlah halaman
+                // dihitung ulang di updateAppWidget, jadi di sini cukup geser.
+                val prefsH = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
+                var hal = prefsH.getInt(KEY_HALAMAN, 0)
+                hal = if (intent.action == ACTION_HALAMAN_SEBELUMNYA) maxOf(0, hal - 1) else hal + 1
+                prefsH.edit().putInt(KEY_HALAMAN, hal).apply()
+                refreshSemua(context)
+                return
+            }
             ACTION_BUKA_PO, ACTION_EDIT_PO, ACTION_PREVIEW_PO,
             ACTION_PDF_PO, ACTION_HAPUS_PO -> {
                 val buka = Intent(context, MainActivity::class.java).apply {
@@ -69,10 +79,13 @@ class PoWidgetProvider : AppWidgetProvider() {
         const val ACTION_PDF_PO = "PO_WIDGET_PDF_PO"
         const val ACTION_HAPUS_PO = "PO_WIDGET_HAPUS_PO"
         const val EXTRA_FOLDER = "folder"
+        const val ACTION_HALAMAN_SEBELUMNYA = "PO_WIDGET_HALAMAN_SEBELUMNYA"
+        const val ACTION_HALAMAN_BERIKUTNYA = "PO_WIDGET_HALAMAN_BERIKUTNYA"
+        const val KEY_HALAMAN = "halaman"
+        const val BARIS_PER_HALAMAN = 8
         const val EXTRA_PO_DBID = "po_dbid"
         const val PREFS_BUKA = "po_widget_buka"
         const val KEY_BUKA = "buka"
-        const val MAKS_BARIS = 40
 
         fun refreshSemua(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -165,11 +178,24 @@ class PoWidgetProvider : AppWidgetProvider() {
                 }
             }
 
+            // HALAMAN: tampil dipotong jadi 1 halaman (8 baris). Halaman disimpan
+            // di SharedPreferences yang sama, jadi tidak hilang saat HP restart.
+            val halamanPrefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
+            var halaman = halamanPrefs.getInt(KEY_HALAMAN, 0)
+            val totalHalaman = maxOf(1, (tampil.length() + BARIS_PER_HALAMAN - 1) / BARIS_PER_HALAMAN)
+            if (halaman > totalHalaman - 1) {
+                halaman = totalHalaman - 1
+                halamanPrefs.edit().putInt(KEY_HALAMAN, halaman).apply()
+            }
+            if (halaman < 0) halaman = 0
+            val mulai = halaman * BARIS_PER_HALAMAN
+            val sampai = minOf(mulai + BARIS_PER_HALAMAN, tampil.length())
+
             // Rakit baris satu per satu ke LinearLayout daftar_statis.
             views.removeAllViews(R.id.daftar_statis)
-            val jumlah = minOf(tampil.length(), MAKS_BARIS)
+            val jumlah = sampai
             var kastamerBaris = ""
-            for (pos in 0 until jumlah) {
+            for (pos in mulai until jumlah) {
                 val row = tampil.optJSONObject(pos) ?: continue
                 when (row.optString("t", "")) {
                     "k" -> {
@@ -260,16 +286,32 @@ class PoWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // Kalau baris kebanyakan, beri tahu sisanya ada di aplikasi.
-            if (tampil.length() > MAKS_BARIS) {
-                val sisa = RemoteViews(context.packageName, R.layout.po_widget_row_tanggal)
-                sisa.setTextViewText(
-                    R.id.row_tanggal_teks,
-                    "…dan ${tampil.length() - MAKS_BARIS} baris lagi — buka aplikasi"
-                )
-                sisa.setTextViewText(R.id.row_tanggal_total, "")
-                sisa.setTextViewText(R.id.row_tanggal_panah, "")
-                views.addView(R.id.daftar_statis, sisa)
+            // Tombol HALAMAN di bawah daftar (bukan ScrollView, bukan ListView).
+            // Tampil hanya kalau ada: sebelumnya kalau bukan halaman pertama,
+            // berikutnya kalau belum halaman terakhir.
+            if (totalHalaman > 1) {
+                if (halaman > 0) {
+                    val nav = RemoteViews(context.packageName, R.layout.po_widget_row_tanggal)
+                    nav.setTextViewText(R.id.row_tanggal_teks, "\u2039 Sebelumnya")
+                    nav.setTextViewText(R.id.row_tanggal_total, "Hal ${halaman + 1} dari $totalHalaman")
+                    nav.setTextViewText(R.id.row_tanggal_panah, "")
+                    nav.setOnClickPendingIntent(
+                        R.id.baris_tanggal,
+                        klikBaris(context, 3000, ACTION_HALAMAN_SEBELUMNYA, null, -1)
+                    )
+                    views.addView(R.id.daftar_statis, nav)
+                }
+                if (halaman < totalHalaman - 1) {
+                    val nav = RemoteViews(context.packageName, R.layout.po_widget_row_tanggal)
+                    nav.setTextViewText(R.id.row_tanggal_teks, "Berikutnya \u203A")
+                    nav.setTextViewText(R.id.row_tanggal_total, "Hal ${halaman + 1} dari $totalHalaman")
+                    nav.setTextViewText(R.id.row_tanggal_panah, "")
+                    nav.setOnClickPendingIntent(
+                        R.id.baris_tanggal,
+                        klikBaris(context, 3001, ACTION_HALAMAN_BERIKUTNYA, null, -1)
+                    )
+                    views.addView(R.id.daftar_statis, nav)
+                }
             }
 
             val kosong = tampil.length() == 0
