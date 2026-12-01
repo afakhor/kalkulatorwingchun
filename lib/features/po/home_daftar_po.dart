@@ -5858,7 +5858,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
           height: 12,
           decoration: BoxDecoration(
             color: const Color(0xFF3A2A1A),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(7),
             border: Border.all(color: Colors.black54),
           ),
           child: Row(
@@ -5875,8 +5875,8 @@ class _S extends ConsumerState<HomeDaftarPO> {
           ),
         ),
         const SizedBox(height: 4),
-        // Layar kalkulator: BUKAN rounded radius 35, tapi bentuk miring ___/
-        // sudut 35 derajat: sisi kanan miring, atas lebih lebar dari bawah.
+        // LAYAR FINAL: pojok ROUNDED 18, bukan siku, bukan miring ___/.
+        // Tanpa centang hijau, tanpa kilau kaca — layar bersih, cuma angka + teks.
         Container(
           decoration: const BoxDecoration(
             boxShadow: [
@@ -5893,10 +5893,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
             ],
           ),
           child: ClipPath(
-            clipper: _ClipMiring35(),
+            clipper: _ClipRounded18(),
             child: Container(
-              // Padding kanan 64: teks kanan tidak terpotong sisi miring.
-              padding: const EdgeInsets.fromLTRB(10, 6, 64, 6),
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
@@ -5958,23 +5957,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
               ),
             ),
                 ]),
-                // Kilau kaca diagonal 35° di atas layar.
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Container(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.center,
-                          colors: [
-                            Color(0x73FFFFFF),
-                            Color(0x00FFFFFF),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
@@ -6021,7 +6003,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                   SizedBox(
                     height: 250,
                     child: Container(
-                      color: const Color(0xFF222222),
+                      color: const Color(0xFFF2EDD8),
                       child: _areaTombolBawah(),
                     ),
                   ),
@@ -6033,7 +6015,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 _panelForm(),
                 Expanded(
                   child: Container(
-                    color: const Color(0xFF222222),
+                    color: const Color(0xFFF2EDD8),
                     child: _areaTombolBawah(),
                   ),
                 ),
@@ -6043,23 +6025,19 @@ class _S extends ConsumerState<HomeDaftarPO> {
   }
 }
 
-// Clipper layar kalkulator: jajar genjang miring ___/ sudut 35 derajat.
-// Sisi kanan miring: atas lebih lebar dari bawah. 1 / tan(35°) = 1.4281.
-class _ClipMiring35 extends CustomClipper<Path> {
-  const _ClipMiring35();
+// Clipper layar kalkulator FINAL: semua pojok ROUNDED 18, bukan siku, bukan miring.
+// Tidak ada lagi _ClipMiring35, tidak ada lagi centang hijau di layar.
+class _ClipRounded18 extends CustomClipper<Path> {
+  const _ClipRounded18();
   @override
   Path getClip(Size size) {
-    final dx = size.height * 1.4281;
     return Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width - dx, size.height)
-      ..lineTo(0, size.height)
-      ..close();
+      ..addRRect(RRect.fromRectAndRadius(
+          Offset.zero & size, const Radius.circular(18)));
   }
 
   @override
-  bool shouldReclip(_ClipMiring35 oldClipper) => false;
+  bool shouldReclip(_ClipRounded18 oldClipper) => false;
 }
 
 // Jembatan Flutter -> homescreen widget Android. Sengaja ditaruh di file
