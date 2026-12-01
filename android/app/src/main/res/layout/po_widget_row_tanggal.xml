@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- android/app/src/main/res/layout/po_widget_row_tanggal.xml -->
-<!-- Baris subheader tanggal: folder level 2, menjorok ke dalam. -->
+<!-- Baris folder tanggal (level 2): ikon folder KUNING, menjorok ke dalam. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -11,6 +11,12 @@
     android:paddingBottom="6dp"
     android:paddingEnd="8dp">
 
+    <ImageView
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:src="@drawable/ic_folder_kuning"
+        android:contentDescription="Folder tanggal" />
+
     <TextView
         android:id="@+id/row_tanggal_teks"
         android:layout_width="0dp"
@@ -18,7 +24,8 @@
         android:layout_weight="1"
         android:textSize="13sp"
         android:textStyle="bold"
-        android:textColor="#333333" />
+        android:textColor="#333333"
+        android:paddingStart="6dp" />
 
     <TextView
         android:id="@+id/row_tanggal_total"
