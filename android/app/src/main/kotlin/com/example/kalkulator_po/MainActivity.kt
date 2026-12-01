@@ -65,7 +65,7 @@ class MainActivity : FlutterActivity() {
                 MethodChannel(engine.dartExecutor.binaryMessenger, "po_widget")
                     .invokeMethod("po_widget_tap", null)
             }
-        } catch (_) {
+        } catch (_: Exception) {
             // Engine belum siap (cold start sangat awal) -> Dart tetap
             // membaca dari SharedPreferences lewat _cekPoDariWidget di initState.
         }
