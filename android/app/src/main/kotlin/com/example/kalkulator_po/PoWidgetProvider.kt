@@ -1,4 +1,4 @@
-package com.example.po_kalkulator_p2p // GANTI dengan package di MainActivity.kt / applicationId
+package com.example.kalkulator_po
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
