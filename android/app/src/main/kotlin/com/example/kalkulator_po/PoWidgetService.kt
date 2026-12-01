@@ -1,4 +1,5 @@
 package com.example.kalkulator_po // SAMA dengan MainActivity.kt / applicationId
+// FIX_TAP_FOLDER_V3 — file ini yang bikin folder bisa ditap. Kalau baris ini tidak ada di filemu, berarti file LAMA yang masih kepasang.
 
 import android.content.Context
 import android.content.Intent
