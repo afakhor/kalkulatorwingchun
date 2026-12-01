@@ -153,7 +153,6 @@ private class PoWidgetFactory(
                     context.packageName, R.layout.po_widget_row_po
                 )
                 val nomor = row.optString("nomor", "")
-                val pelanggan = row.optString("pelanggan", "")
                 val jumlahItem = row.optInt("jumlahItem", 0)
                 val dicek = row.optBoolean("dicek", false)
                 views.setTextViewText(
@@ -164,10 +163,6 @@ private class PoWidgetFactory(
                     R.id.row_po_sub,
                     "$jumlahItem item \u2022 ${rupiah(row.optDouble("total", 0.0))}"
                 )
-                views.setTextViewText(
-                    R.id.row_po_pelanggan,
-                    if (pelanggan.isEmpty()) "Tanpa Kastamer" else pelanggan
-                )
                 // Lingkaran status: ✓ kalau sudah dicek, ○ kalau belum.
                 views.setTextViewText(R.id.row_po_status, if (dicek) "\u2713" else "\u25CB")
                 val fill = Intent().apply {
@@ -175,6 +170,37 @@ private class PoWidgetFactory(
                     putExtra(PoWidgetProvider.EXTRA_PO_DBID, row.optInt("dbId", -1))
                 }
                 views.setOnClickFillInIntent(R.id.bariss_po, fill)
+                // 4 tombol aksi, persis seperti baris PO in-app. Masing-masing
+                // membawa action + dbId sendiri lewat fill-in intent.
+                val dbId = row.optInt("dbId", -1)
+                views.setOnClickFillInIntent(
+                    R.id.row_po_edit,
+                    Intent().apply {
+                        action = PoWidgetProvider.ACTION_EDIT_PO
+                        putExtra(PoWidgetProvider.EXTRA_PO_DBID, dbId)
+                    }
+                )
+                views.setOnClickFillInIntent(
+                    R.id.row_po_preview,
+                    Intent().apply {
+                        action = PoWidgetProvider.ACTION_PREVIEW_PO
+                        putExtra(PoWidgetProvider.EXTRA_PO_DBID, dbId)
+                    }
+                )
+                views.setOnClickFillInIntent(
+                    R.id.row_po_pdf,
+                    Intent().apply {
+                        action = PoWidgetProvider.ACTION_PDF_PO
+                        putExtra(PoWidgetProvider.EXTRA_PO_DBID, dbId)
+                    }
+                )
+                views.setOnClickFillInIntent(
+                    R.id.row_po_hapus,
+                    Intent().apply {
+                        action = PoWidgetProvider.ACTION_HAPUS_PO
+                        putExtra(PoWidgetProvider.EXTRA_PO_DBID, dbId)
+                    }
+                )
                 views
             }
         }
