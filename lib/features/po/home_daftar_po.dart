@@ -310,6 +310,16 @@ class _S extends ConsumerState<HomeDaftarPO> {
         }
       });
       await PoHomescreenSync.simpan(_poTersimpan);
+      // Dengarkan ketukan ikon widget saat aplikasi SUDAH jalan (warm start).
+      // Tanpa ini, tap ikon cuma membawa aplikasi ke depan, aksi edit /
+      // preview / pdf / hapus tidak pernah diproses karena initState
+      // tidak jalan lagi. _cekPoDariWidget aman dipanggil berulang:
+      // ambilPoDibuka() menghapus key sesudah dibaca sekali.
+      MethodChannel('po_widget').setMethodCallHandler((call) async {
+        if (call.method == 'po_widget_tap' && mounted) {
+          await _cekPoDariWidget();
+        }
+      });
       if (mounted) await _cekPoDariWidget();
     } catch (_) {}
   }
