@@ -4047,7 +4047,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   }
 
 
-  String _stripBacktick(String s) => s
+  String _stripBacktick(String? s) => (s ?? '')
       .replaceAll('`', '')
       .replaceAll('Rp', '')
       .replaceAll(' ', '')
