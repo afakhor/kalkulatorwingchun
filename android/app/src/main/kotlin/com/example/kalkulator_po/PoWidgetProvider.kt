@@ -1,4 +1,4 @@
-package com.example.kalkulator_po
+package com.example.kalkulator_po // SAMA dengan MainActivity.kt / applicationId
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
