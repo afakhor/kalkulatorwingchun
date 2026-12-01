@@ -1,14 +1,17 @@
-package com.example.kalkulator_po
+package com.example.po_kalkulator_p2p // GANTI dengan package di MainActivity.kt / applicationId
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 
 /// Provider homescreen widget Arsip PO.
-/// Menampilkan daftar datar: header kastamer -> subheader tanggal -> daun PO.
+/// Folder kastamer / tanggal bisa BUKA-TUTUP seperti arsip in-app:
+/// tap folder -> toggle, tap lagi -> tutup. State buka disimpan di
+/// SharedPreferences 'po_widget_buka' (StringSet 'buka'), dibaca factory.
 /// Tap daun PO membuka aplikasi; MainActivity menyimpan dbId-nya, lalu Dart
 /// (PoHomescreenSync.ambilPoDibuka) membuka PO tersebut lewat _muatPO.
 class PoWidgetProvider : AppWidgetProvider() {
@@ -23,7 +26,59 @@ class PoWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onReceive(context: Context, intent: Intent) {
+        // Klik baris dari ListView: template broadcast + fill-in intent per baris.
+        when (intent.action) {
+            ACTION_TOGGLE_FOLDER -> {
+                // Tap folder kastamer / tanggal: toggle buka-tutup, lalu refresh.
+                val kunci = intent.getStringExtra(EXTRA_FOLDER) ?: return
+                val prefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
+                val buka = prefs.getStringSet(KEY_BUKA, emptySet())?.toMutableSet()
+                    ?: mutableSetOf()
+                if (!buka.add(kunci)) buka.remove(kunci)
+                prefs.edit().putStringSet(KEY_BUKA, buka).apply()
+                refreshSemua(context)
+                return
+            }
+            ACTION_BUKA_PO -> {
+                // Tap daun PO: teruskan ke MainActivity persis seperti dulu
+                // (action + extra 'po_dbid' sama), supaya alur Dart tidak berubah.
+                val buka = Intent(context, MainActivity::class.java).apply {
+                    action = ACTION_BUKA_PO
+                    putExtra(EXTRA_PO_DBID, intent.getIntExtra(EXTRA_PO_DBID, -1))
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(buka)
+                return
+            }
+        }
+        super.onReceive(context, intent)
+        // Dipanggil saat Flutter kirim broadcast update lewat MethodChannel.
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, PoWidgetProvider::class.java)
+            )
+            onUpdate(context, manager, ids)
+        }
+    }
+
     companion object {
+        const val ACTION_TOGGLE_FOLDER = "PO_WIDGET_TOGGLE_FOLDER"
+        const val ACTION_BUKA_PO = "PO_WIDGET_BUKA_PO"
+        const val EXTRA_FOLDER = "folder"
+        const val EXTRA_PO_DBID = "po_dbid"
+        const val PREFS_BUKA = "po_widget_buka"
+        const val KEY_BUKA = "buka"
+
+        fun refreshSemua(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, PoWidgetProvider::class.java)
+            )
+            for (id in ids) updateAppWidget(context, manager, id)
+        }
+
         fun updateAppWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
@@ -36,18 +91,20 @@ class PoWidgetProvider : AppWidgetProvider() {
             views.setRemoteAdapter(R.id.daftar_po, serviceIntent)
             views.setEmptyView(R.id.daftar_po, R.id.widget_kosong)
 
-            // Template klik: tiap baris PO mengisi extra 'po_dbid' sendiri.
+            // Template klik SEMUA baris: broadcast ke provider ini.
+            // Tiap baris mengisi action + extra sendiri lewat fill-in intent:
+            // folder -> ACTION_TOGGLE_FOLDER, PO -> ACTION_BUKA_PO.
             // FLAG_IMMUTABLE wajib di Android 12+ (API 31).
-            val clickIntent = Intent(context, MainActivity::class.java).apply {
-                action = "PO_WIDGET_BUKA_PO"
+            val klikTemplate = Intent(context, PoWidgetProvider::class.java).apply {
+                action = "PO_WIDGET_KLIK_BARIS"
             }
-            val clickPending = PendingIntent.getActivity(
+            val klikPending = PendingIntent.getBroadcast(
                 context,
                 0,
-                clickIntent,
+                klikTemplate,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setPendingIntentTemplate(R.id.daftar_po, clickPending)
+            views.setPendingIntentTemplate(R.id.daftar_po, klikPending)
 
             // Header: tap buka aplikasi biasa (tanpa PO tertentu).
             val bukaApp = PendingIntent.getActivity(
