@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- android/app/src/main/res/layout/po_widget_layout.xml -->
-<!-- HANYA view yang didukung RemoteViews: LinearLayout, TextView, ListView.
-     Tanpa ConstraintLayout / RecyclerView / view custom. -->
+<!-- V4: TANPA ListView lagi. Daftar dirakit Provider langsung ke LinearLayout
+     daftar_statis (maks 40 baris), tiap baris punya PendingIntent sendiri.
+     ListView + fill-in intent di V3 yang bikin tap diam, jadi dibuang. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -34,14 +35,18 @@
             android:textColor="#666666" />
     </LinearLayout>
 
-    <!-- Daftar datar tree: kastamer -> tanggal -> PO. -->
-    <ListView
-        android:id="@+id/daftar_po"
+    <!-- Daftar statis: diisi Provider lewat addView, bisa di-scroll. -->
+    <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:divider="#EEEEEE"
-        android:dividerHeight="1dp" />
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:id="@+id/daftar_statis"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
 
     <!-- Tampil kalau daftar kosong. -->
     <TextView
