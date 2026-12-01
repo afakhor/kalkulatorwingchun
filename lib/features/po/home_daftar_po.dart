@@ -359,6 +359,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
   // MODE POT KALKULATOR: angka di layar -> tap POT -> ketik % -> layar langsung jadi angka terdiskon.
   // Contoh: layar 300`000 -> POT -> ketik 10 -> layar langsung 270`000, SEBELUM M+ / M- ditekan.
   bool _potMenunggu = false; // true = ketikan angka berikutnya adalah % POT, bukan angka baru
+  bool _potFinal = false; // true = hasil POT sudah final, tap = tidak boleh ngapa-ngapain lagi
+  bool _potModePlusMinus = false; // true = POT ditekan tepat setelah + / - , persen dihitung dari akumulator
+  String _potOp = ''; // operator + / - yang gantung saat POT ditekan
   double _angkaSebelumPot = 0; // angka yang mau didiskon (layar saat POT ditekan)
   String _potPersenTeks = ''; // % yang sedang diketik (bisa desimal, misal 12.5)
   bool modeAdd2 = false;
@@ -4047,7 +4050,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
   }
 
 
-  String _stripBacktick(String? s) => (s ?? '')
+  String _stripBacktick(String s) => s
       .replaceAll('`', '')
       .replaceAll('Rp', '')
       .replaceAll(' ', '')
@@ -4402,6 +4405,23 @@ class _S extends ConsumerState<HomeDaftarPO> {
   void _inputOperator(String t) {
     _habisMPlus = false;
     if (adaError) return;
+    // FIX POT + / - : hasil POT sudah final (misal 500 + POT 2 = 510).
+    // Operator berikutnya harus pakai 510 sebagai akumulator baru, bukan 500 + 510 lagi.
+    if (_potMenunggu && _potFinal) {
+      final curPot = double.tryParse(_stripBacktick(layar)) ?? 0;
+      akumulator = curPot;
+      angka1 = curPot;
+      _potMenunggu = false;
+      _potPersenTeks = '';
+      _potFinal = false;
+      _potModePlusMinus = false;
+      _potOp = '';
+      opPending = t;
+      op = t;
+      ekspresi = '${formatHasil(akumulator)} $t';
+      entryBaru = true;
+      return;
+    }
     final cur = double.tryParse(_stripBacktick(layar)) ?? 0;
     if (opPending.isNotEmpty && entryBaru) {
       opPending = t;
@@ -4437,6 +4457,20 @@ class _S extends ConsumerState<HomeDaftarPO> {
     if (_habisMPlus) {
       _habisMPlus = false;
       _akhiriSatuPO();
+      return;
+    }
+    // FIX POT: tap = setelah POT yang sudah final tidak boleh ngapa-ngapain lagi,
+    // karena hasil diskon sudah di layar. Tanpa ini, = akan mengulang lastOp
+    // (misal 588.000 x 300 = 176.400.000).
+    if (_potMenunggu && (_potFinal || opPending.isEmpty)) {
+      _potMenunggu = false;
+      _potPersenTeks = '';
+      _potFinal = false;
+      _potModePlusMinus = false;
+      _potOp = '';
+      opPending = '';
+      lastOp = '';
+      entryBaru = true;
       return;
     }
     final cur = double.tryParse(_stripBacktick(layar)) ?? 0;
@@ -4492,6 +4526,12 @@ class _S extends ConsumerState<HomeDaftarPO> {
     opPending = '';
     op = '';
     entryBaru = true;
+    // POT sudah dipakai oleh hitungan = ini (misal 2000 x 294). Bersihkan modenya.
+    _potMenunggu = false;
+    _potPersenTeks = '';
+    _potFinal = false;
+    _potModePlusMinus = false;
+    _potOp = '';
   }
 
   void _akhiriSatuPO() {
@@ -4621,13 +4661,41 @@ class _S extends ConsumerState<HomeDaftarPO> {
   // jadi angka terdiskon (auto, sebelum M+ / M-). Tap POT 2x = batalkan mode POT.
   void _pencetPot() {
     if (_potMenunggu) {
+      // CHAIN POT: POT sudah ada persennya (misal POT 20 sudah jadi 6000).
+      // Tap POT lagi BUKAN batal, tapi POT berikutnya dari hasil itu.
+      // Contoh: 5000 + POT 20 POT 20 -> 6000 -> 7200 (tanpa perlu tap + lagi).
+      // Batal hanya kalau POT ditekan 2x berturut-turut TANPA ketik persen sama sekali.
+      if (_potPersenTeks.isNotEmpty) {
+        final hasilSekarang = _angkaLayar();
+        _angkaSebelumPot = hasilSekarang;
+        _potPersenTeks = '';
+        // _potOp / _potModePlusMinus / _potFinal dipertahankan:
+        // arah + / - yang sama dipakai lagi untuk POT berikutnya.
+        // Kalau POT sebelumnya mode standalone, POT berikutnya juga standalone.
+        ekspresi =
+            '${formatHasil(hasilSekarang)} - POT ...% : ketik % lagi untuk rantai';
+        entryBaru = true;
+        return;
+      }
       _potMenunggu = false;
       _potPersenTeks = '';
+      _potFinal = false;
+      _potModePlusMinus = false;
+      _potOp = '';
       layar = formatHasil(_angkaSebelumPot);
       ekspresi = 'POT dibatalkan';
       return;
     }
-    _angkaSebelumPot = _angkaLayar();
+    // FIX POT + / - : POT ditekan tepat setelah + / - (belum ada angka kedua).
+    // Persen harus dihitung dari akumulator, bukan dari angka layar.
+    // Contoh: 500 + POT 2 -> 500 + (500 x 2%) = 510, bukan 500 + 490.
+    _potModePlusMinus = (opPending == '+' || opPending == '-') && entryBaru;
+    _potOp = _potModePlusMinus ? opPending : '';
+    // Final = POT ditekan saat belum ada angka kedua (tepat setelah operator)
+    // atau tanpa operator sama sekali (500 POT 2). Hasilnya sudah final.
+    // Tidak final = ada angka kedua dulu (2000 x 300 POT 2), = masih harus hitung 2000 x 294.
+    _potFinal = entryBaru || opPending.isEmpty;
+    _angkaSebelumPot = _potModePlusMinus ? akumulator : _angkaLayar();
     _potMenunggu = true;
     _potPersenTeks = '';
     ekspresi =
@@ -4642,9 +4710,25 @@ class _S extends ConsumerState<HomeDaftarPO> {
     if (t != '.' && _potPersenTeks.replaceAll('.', '').length >= 5) return;
     _potPersenTeks += t;
     final persen = ((double.tryParse(_potPersenTeks) ?? 0).clamp(0, 100)).toDouble();
-    layar = formatHasil(_angkaSebelumPot * (1 - (persen / 100)));
-    ekspresi =
-        '${formatHasil(_angkaSebelumPot)} - POT ${formatHasil(persen)}% = ${formatHasil(_angkaSebelumPot * (1 - (persen / 100)))}';
+    double hasilPot;
+    if (_potModePlusMinus && _potOp == '+') {
+      // 500 + POT 2% = 500 + 10 = 510
+      hasilPot = _angkaSebelumPot + (_angkaSebelumPot * persen / 100);
+      ekspresi =
+          '${formatHasil(_angkaSebelumPot)} + POT ${formatHasil(persen)}% = ${formatHasil(hasilPot)}';
+    } else if (_potModePlusMinus && _potOp == '-') {
+      // 500 - POT 2% = 500 - 10 = 490
+      hasilPot = _angkaSebelumPot - (_angkaSebelumPot * persen / 100);
+      ekspresi =
+          '${formatHasil(_angkaSebelumPot)} - POT ${formatHasil(persen)}% = ${formatHasil(hasilPot)}';
+    } else {
+      // Mode lama, tetap dipertahankan: diskon dari angka layar.
+      // 500 POT 2 = 490 | 2000 x 300 POT 2 -> 300 jadi 294, = hitung 2000 x 294.
+      hasilPot = _angkaSebelumPot * (1 - (persen / 100));
+      ekspresi =
+          '${formatHasil(_angkaSebelumPot)} - POT ${formatHasil(persen)}% = ${formatHasil(hasilPot)}';
+    }
+    layar = formatHasil(hasilPot);
     entryBaru = false;
   }
 
