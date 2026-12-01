@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- android/app/src/main/res/layout/po_widget_layout.xml -->
-<!-- V4: TANPA ListView lagi. Daftar dirakit Provider langsung ke LinearLayout
-     daftar_statis (maks 40 baris), tiap baris punya PendingIntent sendiri.
-     ListView + fill-in intent di V3 yang bikin tap diam, jadi dibuang. -->
+<!-- V4b: perbaikan "Couldn't add widget" dari V4.
+     V4 pakai ScrollView — ternyata ScrollView TIDAK didukung RemoteViews,
+     layout gagal di-inflate dan launcher menolak menambah widget.
+     V4b buang ScrollView: daftar_statis LinearLayout biasa, baris yang
+     tidak muat terpotong (clip). Provider V4 TIDAK berubah. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -35,18 +37,13 @@
             android:textColor="#666666" />
     </LinearLayout>
 
-    <!-- Daftar statis: diisi Provider lewat addView, bisa di-scroll. -->
-    <ScrollView
+    <!-- Daftar statis: diisi Provider lewat addView. TANPA ScrollView. -->
+    <LinearLayout
+        android:id="@+id/daftar_statis"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <LinearLayout
-            android:id="@+id/daftar_statis"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-    </ScrollView>
+        android:layout_weight="1"
+        android:orientation="vertical" />
 
     <!-- Tampil kalau daftar kosong. -->
     <TextView
