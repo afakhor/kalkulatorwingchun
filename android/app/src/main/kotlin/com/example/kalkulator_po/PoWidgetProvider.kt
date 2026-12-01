@@ -1,5 +1,5 @@
 package com.example.kalkulator_po
-// FIX_TAP_FOLDER_V5_HALAMAN — Provider rakit baris widget LANGSUNG, tanpa ListView / RemoteViewsService / fill-in intent.
+// FIX_TAP_FOLDER_V6_HITUNG — Provider rakit baris widget LANGSUNG, tanpa ListView / RemoteViewsService / fill-in intent.
 // V3 gagal di HP karena klik ListView pakai template + fill-in intent: kalau template kedaluwarsa /
 // launcher tidak meneruskan fill-in, tap diam walaupun semua kode benar. V4 ini tiap baris punya
 // PendingIntent SENDIRI yang eksplisit (action + extra sudah tertanam, tidak ada fill-in).
@@ -178,6 +178,38 @@ class PoWidgetProvider : AppWidgetProvider() {
                 }
             }
 
+            // HITUNG dari urutan baris (bukan dari field snapshot, karena field
+            // 'jumlahPo' tidak pernah ada di snapshot -> tampil 0 PO).
+            // 'k': hitung baris 'd' sampai 'k' berikutnya = jumlah folder tanggal.
+            // 'd': hitung baris 'p' sampai 'd'/'k' berikutnya = jumlah PO.
+            val hitungTanggal = IntArray(tampil.length())
+            val hitungPo = IntArray(tampil.length())
+            for (pos in 0 until tampil.length()) {
+                val rowH = tampil.optJSONObject(pos) ?: continue
+                if (rowH.optString("t", "") == "k") {
+                    var c = 0
+                    var j = pos + 1
+                    while (j < tampil.length()) {
+                        val rj = tampil.optJSONObject(j) ?: break
+                        if (rj.optString("t", "") == "k") break
+                        if (rj.optString("t", "") == "d") c++
+                        j++
+                    }
+                    hitungTanggal[pos] = c
+                } else if (rowH.optString("t", "") == "d") {
+                    var c = 0
+                    var j = pos + 1
+                    while (j < tampil.length()) {
+                        val rj = tampil.optJSONObject(j) ?: break
+                        val tj = rj.optString("t", "")
+                        if (tj == "d" || tj == "k") break
+                        c++
+                        j++
+                    }
+                    hitungPo[pos] = c
+                }
+            }
+
             // HALAMAN: tampil dipotong jadi 1 halaman (8 baris). Halaman disimpan
             // di SharedPreferences yang sama, jadi tidak hilang saat HP restart.
             val halamanPrefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
@@ -210,7 +242,8 @@ class PoWidgetProvider : AppWidgetProvider() {
                             if (nama.isEmpty()) "kastamer" else nama
                         )
                         baris.setTextViewText(
-                            R.id.row_kastamer_total, rupiah(row.optDouble("total", 0.0))
+                            R.id.row_kastamer_total,
+                            "${hitungTanggal[pos]} tanggal \u2022 ${rupiah(row.optDouble("total", 0.0))}"
                         )
                         baris.setTextViewText(
                             R.id.row_kastamer_panah, if (terbuka) "\u25BC" else "\u25B6"
@@ -232,7 +265,7 @@ class PoWidgetProvider : AppWidgetProvider() {
                         baris.setTextViewText(R.id.row_tanggal_teks, tanggal)
                         baris.setTextViewText(
                             R.id.row_tanggal_total,
-                            "${row.optInt("jumlahPo", 0)} PO \u2022 ${rupiah(row.optDouble("total", 0.0))}"
+                            "${hitungPo[pos]} PO \u2022 ${rupiah(row.optDouble("total", 0.0))}"
                         )
                         baris.setTextViewText(
                             R.id.row_tanggal_panah, if (terbuka) "\u25BC" else "\u25B6"
