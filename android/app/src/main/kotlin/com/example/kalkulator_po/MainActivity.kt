@@ -1,5 +1,5 @@
 package com.example.kalkulator_po
-// FIX_TAP_FOLDER_V3 — file ini yang bikin folder bisa ditap. Kalau baris ini tidak ada di filemu, berarti file LAMA yang masih kepasang.
+// FIX_TAP_FOLDER_V4_AKSI_HANGAT — file ini yang bikin folder bisa ditap. Kalau baris ini tidak ada di filemu, berarti file LAMA yang masih kepasang.
 
 import android.content.Context
 import android.content.Intent
@@ -40,6 +40,10 @@ class MainActivity : FlutterActivity() {
             }
         // Intent yang membuka aplikasi (cold start) juga bisa membawa po_dbid.
         simpanPoDariIntent(intent)
+        // Cold start: Dart juga diberitahu lewat MethodChannel, jadi tap ikon
+        // diproses walau _cekPoDariWidget di initState belum sempat jalan.
+        // Aman dari ganda: ambilPoDibuka() menghapus key sesudah dibaca sekali.
+        kirimTapKeDart()
     }
 
     // Tap PO di widget saat aplikasi sudah jalan (launchMode singleTop).
@@ -47,6 +51,24 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         simpanPoDariIntent(intent)
+        // Warm start (aplikasi sudah jalan di belakang): initState TIDAK
+        // jalan lagi, jadi tanpa ketukan ini tap ikon cuma membawa aplikasi
+        // ke depan tanpa memproses aksi edit/preview/pdf/hapus.
+        kirimTapKeDart()
+    }
+
+    // Ketuk Dart supaya _cekPoDariWidget jalan lagi dan memproses aksi
+    // dari widget. Dart membaca dbId + aksi dari SharedPreferences.
+    private fun kirimTapKeDart() {
+        try {
+            flutterEngine?.let { engine ->
+                MethodChannel(engine.dartExecutor.binaryMessenger, "po_widget")
+                    .invokeMethod("po_widget_tap", null)
+            }
+        } catch (_) {
+            // Engine belum siap (cold start sangat awal) -> Dart tetap
+            // membaca dari SharedPreferences lewat _cekPoDariWidget di initState.
+        }
     }
 
     // dbId + aksi PO yang di-tap ditulis ke SharedPreferences key
