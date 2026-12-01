@@ -40,11 +40,13 @@ class PoWidgetProvider : AppWidgetProvider() {
                 refreshSemua(context)
                 return
             }
-            ACTION_BUKA_PO -> {
-                // Tap daun PO: teruskan ke MainActivity persis seperti dulu
-                // (action + extra 'po_dbid' sama), supaya alur Dart tidak berubah.
+            ACTION_BUKA_PO, ACTION_EDIT_PO, ACTION_PREVIEW_PO,
+            ACTION_PDF_PO, ACTION_HAPUS_PO -> {
+                // Tap baris / tombol PO: teruskan ke MainActivity dengan
+                // action yang SAMA (buka/edit/preview/pdf/hapus) + po_dbid,
+                // supaya MainActivity + Dart tahu aksi mana yang diminta.
                 val buka = Intent(context, MainActivity::class.java).apply {
-                    action = ACTION_BUKA_PO
+                    action = intent.action
                     putExtra(EXTRA_PO_DBID, intent.getIntExtra(EXTRA_PO_DBID, -1))
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -66,6 +68,10 @@ class PoWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_TOGGLE_FOLDER = "PO_WIDGET_TOGGLE_FOLDER"
         const val ACTION_BUKA_PO = "PO_WIDGET_BUKA_PO"
+        const val ACTION_EDIT_PO = "PO_WIDGET_EDIT_PO"
+        const val ACTION_PREVIEW_PO = "PO_WIDGET_PREVIEW_PO"
+        const val ACTION_PDF_PO = "PO_WIDGET_PDF_PO"
+        const val ACTION_HAPUS_PO = "PO_WIDGET_HAPUS_PO"
         const val EXTRA_FOLDER = "folder"
         const val EXTRA_PO_DBID = "po_dbid"
         const val PREFS_BUKA = "po_widget_buka"
