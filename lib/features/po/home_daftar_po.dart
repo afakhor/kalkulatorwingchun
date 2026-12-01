@@ -1498,6 +1498,11 @@ class _S extends ConsumerState<HomeDaftarPO> {
       var harga = double.tryParse(
               (_poCtrls['$i-harga']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
           po.items[i].hargaSatuan.toDouble();
+      // FIX 772JT: Angka Satuan (pu) dicatat untuk dedup chain di bawah.
+      // Harga sudah = pecah(ps, pu), jadi chain 'x pu' / '÷ pu' adalah duplikat.
+      // Deklarasi HARUS di atas pemakaian (baris 1512-1513) — kalau di bawah, analyzer error referenced_before_declaration.
+      var puDedup = 0.0;
+      var pecahAktif = false;
       final pecahSatuanC = _pecahCtrls['po-$i-satuanHarga'];
       final pecahUnitC = _pecahCtrls['po-$i-unit'];
       if (pecahSatuanC != null && pecahUnitC != null) {
@@ -1515,8 +1520,6 @@ class _S extends ConsumerState<HomeDaftarPO> {
       }
       // FIX 772JT: Angka Satuan (pu) dicatat untuk dedup chain di bawah.
       // Harga sudah = pecah(ps, pu), jadi chain 'x pu' / '÷ pu' adalah duplikat.
-      var puDedup = 0.0;
-      var pecahAktif = false;
       final satuan = _poCtrls['$i-satuan']?.text.trim() ?? po.items[i].satuan;
       final qty = double.tryParse(
               (_poCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
