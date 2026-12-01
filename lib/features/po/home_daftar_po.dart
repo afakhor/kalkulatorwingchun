@@ -320,7 +320,16 @@ class _S extends ConsumerState<HomeDaftarPO> {
       if (dbId == null || !mounted) return;
       final idx = _poTersimpan.indexWhere((pp) => pp['dbId'] == dbId);
       if (idx < 0) return;
-      _poKeIndex(idx);
+      // Aksi dari tombol widget: edit / preview / pdf / hapus / buka.
+      // Tanpa aksi (tap baris PO) -> buka PO seperti dulu.
+      final aksi = await PoHomescreenSync.ambilAksiDibuka();
+      if (aksi == 'hapus') {
+        _hapusArsipPo(idx);
+      } else if (aksi == 'edit' || aksi == 'preview' || aksi == 'pdf') {
+        _bukaArsipPo(idx, aksi);
+      } else {
+        _poKeIndex(idx);
+      }
     } catch (_) {}
   }
 
@@ -5994,6 +6003,7 @@ class PoHomescreenSync {
   static const _channel = MethodChannel('po_widget');
   static const _keyData = 'po_widget_data';
   static const _keyBuka = 'po_widget_buka_dbid';
+  static const _keyAksi = 'po_widget_aksi';
 
   /// Kirim snapshot [_poTersimpan] ke homescreen widget.
   /// Panggil setiap kali arsip berubah: sesudah _muatDariDB, sesudah simpan PO,
@@ -6096,5 +6106,17 @@ class PoHomescreenSync {
       await prefs.remove(_keyBuka);
     }
     return dbId;
+  }
+
+  /// Baca aksi PO yang di-tap di widget (edit/preview/pdf/hapus/buka),
+  /// sekali saja. Dipasangkan dengan [ambilPoDibuka]: MainActivity menulis
+  /// keduanya dari intent yang sama.
+  static Future<String?> ambilAksiDibuka() async {
+    final prefs = await SharedPreferences.getInstance();
+    final aksi = prefs.getString(_keyAksi);
+    if (aksi != null) {
+      await prefs.remove(_keyAksi);
+    }
+    return aksi;
   }
 }
