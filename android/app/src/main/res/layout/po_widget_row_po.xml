@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- android/app/src/main/res/layout/po_widget_row_po.xml -->
-<!-- Baris daun PO: bisa di-tap, membawa dbId lewat fill-in intent. -->
+<!-- Baris daun PO: tap baris = buka PO; 4 tombol aksi persis seperti baris PO
+     in-app (dilingkari biru di gambar): edit | preview | PDF | hapus.
+     Masing-masing tombol membawa action + dbId sendiri lewat fill-in intent.
+     Label pelanggan dibuang: di dalam folder kastamer namanya dobel. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/bariss_po"
     android:layout_width="match_parent"
@@ -43,10 +46,49 @@
             android:textColor="#666666" />
     </LinearLayout>
 
+    <!-- Edit: pensil teal, sama seperti in-app. -->
+    <ImageView
+        android:id="@+id/row_po_edit"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="4dp"
+        android:padding="4dp"
+        android:src="@drawable/ic_po_edit"
+        android:contentDescription="Edit PO" />
+
+    <!-- Preview nota: mata indigo, sama seperti in-app. -->
+    <ImageView
+        android:id="@+id/row_po_preview"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="4dp"
+        android:padding="4dp"
+        android:src="@drawable/ic_po_eye"
+        android:contentDescription="Preview nota" />
+
+    <!-- PDF ke WA: kotak merah bertuliskan PDF, sama seperti in-app. -->
     <TextView
-        android:id="@+id/row_po_pelanggan"
+        android:id="@+id/row_po_pdf"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textSize="12sp"
-        android:textColor="#666666" />
+        android:layout_marginStart="4dp"
+        android:paddingStart="4dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="3dp"
+        android:background="#E53935"
+        android:text="PDF"
+        android:textSize="10sp"
+        android:textStyle="bold"
+        android:textColor="@android:color/white" />
+
+    <!-- Hapus: tong sampah merah, sama seperti in-app. -->
+    <ImageView
+        android:id="@+id/row_po_hapus"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="4dp"
+        android:padding="4dp"
+        android:src="@drawable/ic_po_delete"
+        android:contentDescription="Hapus PO" />
 </LinearLayout>
