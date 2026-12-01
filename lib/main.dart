@@ -16,7 +16,7 @@ class PoKalkulatorApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
-      title: 'BABE.INFO^BASKORO.WINGCHUN',
+      title: 'BSKRO.WINGCUN',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       routerConfig: router,
