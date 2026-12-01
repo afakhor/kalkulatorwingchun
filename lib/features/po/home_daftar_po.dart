@@ -1509,8 +1509,14 @@ class _S extends ConsumerState<HomeDaftarPO> {
             0;
         if (ps > 0 && pu > 0) {
           harga = _acuanDariOp(ps, pu, _opPecah['po-$i-op'] ?? 'x');
+          puDedup = pu;
+          pecahAktif = true;
         }
       }
+      // FIX 772JT: Angka Satuan (pu) dicatat untuk dedup chain di bawah.
+      // Harga sudah = pecah(ps, pu), jadi chain 'x pu' / '÷ pu' adalah duplikat.
+      var puDedup = 0.0;
+      var pecahAktif = false;
       final satuan = _poCtrls['$i-satuan']?.text.trim() ?? po.items[i].satuan;
       final qty = double.tryParse(
               (_poCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
@@ -1530,13 +1536,40 @@ class _S extends ConsumerState<HomeDaftarPO> {
               0,
         });
       }
+      // FIX 772JT: buang SATU chain duplikat per baris — bukan semua chain.
+      // - chain 'x Qty' dibuang: Qty sudah dikali di harga * qty.
+      //   Contoh duplikat: Harga 20.000, A 2, Qty 70, chain 'x 70'
+      //   -> tanpa fix: 20.000 x 2 x 70 x 70 = 196.000.000 (salah).
+      // - chain 'x AngkaSatuan' / '÷ AngkaSatuan' dibuang kalau pecah aktif:
+      //   harga sudah = pecah(Harga, AngkaSatuan).
+      // - Chain lain TETAP jalan: POT, +, -, ÷ angka lain, x angka lain.
+      final chainBersih = <Map<String, dynamic>>[];
+      var buangQty = false;
+      var buangPecah = false;
+      for (final pr in chainHitung) {
+        final opsPr = pr['ops']?.toString() ?? 'x';
+        final angkaPr = (pr['angka'] as num?)?.toDouble() ?? 0;
+        if (!buangQty && opsPr == 'x' && qty > 0 && angkaPr == qty) {
+          buangQty = true;
+          continue;
+        }
+        if (pecahAktif &&
+            !buangPecah &&
+            (opsPr == 'x' || opsPr == '÷') &&
+            puDedup > 0 &&
+            angkaPr == puDedup) {
+          buangPecah = true;
+          continue;
+        }
+        chainBersih.add(pr);
+      }
       list.add({
         'nama': nama,
         'harga': harga,
         'satuan': satuan,
         'qty': qty,
         'step': step,
-        'jumlah': _hitungChain(harga, qty, chainHitung),
+        'jumlah': _hitungChain(harga, qty, chainBersih),
         'tipeHarga': _tipeHargaPO[i] ?? 'SATUAN',
       });
     }
@@ -2959,27 +2992,14 @@ class _S extends ConsumerState<HomeDaftarPO> {
                 '${it.namaBarang} : ${it.qty} x ${formatRupiah(it.hargaSatuan)} = ${formatRupiah(it.qty * it.hargaSatuan)}');
       }
     }
+    // FIX 772JT: total tampil = total simpan, SATU sumber: _bacaBarisPO().
+    // Dulu panel hitung sendiri pakai _poCtrls harga + chain mentah,
+    // jadi tampil 772.000.000 padahal yang tersimpan 10.000.000.
+    // Sekarang panel cuma menjumlah 'jumlah' dari _bacaBarisPO()
+    // (sudah lewat dedup chain duplikat di atas), persis seperti _simpanPO().
     double total = 0;
-    for (var i = 0; i < n; i++) {
-      final qty = double.tryParse(
-              (_poCtrls['$i-qty']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
-          0;
-      final harga = double.tryParse((_poCtrls['$i-harga']?.text ?? '')
-              .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-          0;
-      final chainHitung = <Map<String, dynamic>>[];
-      final chainRow = _poChain[i] ?? [];
-      for (var j = 0; j < chainRow.length; j++) {
-        chainHitung.add({
-          'ops': (chainRow[j] as Map)['ops']?.toString() ?? 'x',
-          'angka': double.tryParse(
-                  (_chainCtrls['po-$i-chain-$j']?.text ?? '')
-                      .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-              ((chainRow[j] as Map)['angka'] as num?)?.toDouble() ??
-              0,
-        });
-      }
-      total += _hitungChain(harga, qty, chainHitung);
+    for (final m in _bacaBarisPO()) {
+      total += (m['jumlah'] as num?)?.toDouble() ?? 0;
     }
     final saran = _saranPelanggan();
     final tampilSaran =
