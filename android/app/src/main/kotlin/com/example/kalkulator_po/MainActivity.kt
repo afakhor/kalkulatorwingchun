@@ -48,15 +48,25 @@ class MainActivity : FlutterActivity() {
         simpanPoDariIntent(intent)
     }
 
-    // dbId PO yang di-tap ditulis ke SharedPreferences key
-    // 'flutter.po_widget_buka_dbid', dibaca sekali oleh Dart
-    // (PoHomescreenSync.ambilPoDibuka) lalu dihapus.
+    // dbId + aksi PO yang di-tap ditulis ke SharedPreferences key
+    // 'flutter.po_widget_buka_dbid' dan 'flutter.po_widget_aksi',
+    // dibaca sekali oleh Dart (PoHomescreenSync.ambilPoDibuka /
+    // ambilAksiDibuka) lalu dihapus.
     private fun simpanPoDariIntent(intent: Intent?) {
         val dbId = intent?.getIntExtra("po_dbid", -1) ?: -1
         if (dbId >= 0) {
+            // Aksi tombol widget: buka (tap baris) / edit / preview / pdf / hapus.
+            val aksi = when (intent?.action) {
+                "PO_WIDGET_EDIT_PO" -> "edit"
+                "PO_WIDGET_PREVIEW_PO" -> "preview"
+                "PO_WIDGET_PDF_PO" -> "pdf"
+                "PO_WIDGET_HAPUS_PO" -> "hapus"
+                else -> "buka"
+            }
             getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                 .edit()
                 .putInt("flutter.po_widget_buka_dbid", dbId)
+                .putString("flutter.po_widget_aksi", aksi)
                 .apply()
         }
     }
