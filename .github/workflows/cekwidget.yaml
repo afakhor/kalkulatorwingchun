@@ -31,12 +31,8 @@ jobs:
           echo "== 1. MainActivity.kt =="
           grep -Fq "FIX_TAP_FOLDER_V4_AKSI_HANGAT" "$MA" || gagal "MainActivity.kt bukan V4 (tidak ada FIX_TAP_FOLDER_V4_AKSI_HANGAT)"
           grep -Fq "kirimTapKeDart" "$MA" || gagal "MainActivity.kt tidak ada kirimTapKeDart()"
-          # Cek catch TANPA menyebut underscore di pola: grep ini kebal
-          # terhadap paste editor yang men-strip karakter _.
-          # catch yang benar selalu punya titik dua di dalam kurung
-          # (misal: catch (_: Exception)). Kalau ada catch tanpa titik dua
-          # -> Kotlin tidak valid, build pasti gagal.
-          if grep -Eq 'catch \([^:]*\)' "$MA"; then gagal "MainActivity.kt ada catch tanpa tipe (tanpa titik dua) - Kotlin tidak valid, build pasti gagal"; fi
+          grep -Fq "catch (_: Exception)" "$MA" || gagal "MainActivity.kt tidak ada catch (_: Exception)"
+          if grep -Fq "catch (_)" "$MA"; then gagal "MainActivity.kt masih ada catch (_) tanpa tipe - ini yang bikin build gagal"; fi
           echo "✅ MainActivity.kt OK"
 
           echo "== 2. PoWidgetProvider.kt =="
@@ -58,11 +54,8 @@ jobs:
           echo "== 4. po_widget_layout.xml =="
           grep -Fq "V4b" "$LAYOUT" || gagal "po_widget_layout.xml bukan V4b"
           grep -Fq 'android:id="@+id/daftar_statis"' "$LAYOUT" || gagal "po_widget_layout.xml tidak ada daftar_statis"
-          # Cek TAG-nya (<ScrollView), bukan kata di komentar: file V4b
-          # menyebut kata ScrollView di komentar ("V4b buang ScrollView"),
-          # itu bukan tag dan tidak boleh bikin cek gagal.
-          if grep -Fq "<ScrollView" "$LAYOUT"; then gagal "po_widget_layout.xml masih ada tag <ScrollView>"; fi
-          if grep -Fq "<ListView" "$LAYOUT"; then gagal "po_widget_layout.xml masih ada tag <ListView>"; fi
+          if grep -Fq "ScrollView" "$LAYOUT"; then gagal "po_widget_layout.xml masih ada ScrollView"; fi
+          if grep -Fq "ListView" "$LAYOUT"; then gagal "po_widget_layout.xml masih ada ListView"; fi
           echo "✅ po_widget_layout.xml OK"
 
           echo "== 5. po_widget_row_po.xml =="
@@ -83,17 +76,3 @@ jobs:
           echo "✅ AndroidManifest.xml OK"
 
           echo "🎉 Semua file widget PO sudah versi yang benar."
-
-      - name: Debug - tampilkan file yang benar-benar ada di repo
-        if: always()
-        run: |
-          echo "--- res/xml/ ---"
-          ls -la android/app/src/main/res/xml/ || true
-          echo "--- res/layout/ (file po_widget*) ---"
-          ls -la android/app/src/main/res/layout/ | grep -i "po_widget" || true
-          echo "--- kotlin/ ---"
-          ls -la android/app/src/main/kotlin/com/example/kalkulator_po/ || true
-          echo "--- isi awal po_widget_info.xml ---"
-          head -n 5 android/app/src/main/res/xml/po_widget_info.xml || true
-          echo "--- ada penanda V4b di info? ---"
-          grep -n "V4b" android/app/src/main/res/xml/po_widget_info.xml || echo "TIDAK ADA V4b di po_widget_info.xml"
