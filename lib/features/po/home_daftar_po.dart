@@ -7,7 +7,6 @@ import 'dart:convert';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
 import '../customer/customer_provider.dart';
-import '../calculator/po_calculator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../customer/daftar_orang_page.dart';
 import '../nota/nota_pdf.dart';
@@ -211,6 +210,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
   }
 
+  // FIX ANALYZE: setState ini override bawaan State — anotasi @override
+  // wajib supaya analyze tidak protes. Isi TETAP: tiap setState
+  // menjadwalkan auto-save ke DB (logika yang sudah berhasil).
+  @override
   void setState(VoidCallback fn) {
     super.setState(fn);
     _jadwalSimpanDB();
