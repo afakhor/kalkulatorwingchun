@@ -331,15 +331,11 @@ class _S extends ConsumerState<HomeDaftarPO> {
       final idx = _poTersimpan.indexWhere((pp) => pp['dbId'] == dbId);
       if (idx < 0) return;
       // Aksi dari tombol widget: edit / preview / pdf / hapus / buka.
-      // Tanpa aksi (tap baris PO) -> buka PO seperti dulu.
-      final aksi = await PoHomescreenSync.ambilAksiDibuka();
-      if (aksi == 'hapus') {
-        _hapusArsipPo(idx);
-      } else if (aksi == 'edit' || aksi == 'preview' || aksi == 'pdf') {
-        _bukaArsipPo(idx, aksi!);
-      } else {
-        _poKeIndex(idx);
-      }
+      // Tanpa aksi (tap baris PO) -> 'buka'. Cari pakai dbId (BUKAN pos
+      // widget, karena pos bisa bergeser kalau halaman widget berubah).
+      // JANGAN baca call.arguments: MainActivity kirim po_widget_tap(null).
+      final aksi = await PoHomescreenSync.ambilAksiDibuka() ?? 'buka';
+      await _aksiPo(idx, aksi); // <-- jalur yang SAMA dengan ikon biru
     } catch (_) {}
   }
 
@@ -2879,22 +2875,22 @@ class _S extends ConsumerState<HomeDaftarPO> {
           IconButton(
             icon: const Icon(Icons.edit, size: 20, color: Colors.teal),
             tooltip: 'Edit PO',
-            onPressed: () => _bukaArsipPo(idx, 'edit'),
+            onPressed: () => _aksiPo(idx, 'edit'),
           ),
           IconButton(
             icon: const Icon(Icons.visibility, size: 20, color: Colors.indigo),
             tooltip: 'Preview Nota',
-            onPressed: () => _bukaArsipPo(idx, 'preview'),
+            onPressed: () => _aksiPo(idx, 'preview'),
           ),
           IconButton(
             icon: const Icon(Icons.picture_as_pdf, size: 20, color: Colors.red),
             tooltip: 'Share PDF ke WA',
-            onPressed: () => _bukaArsipPo(idx, 'pdf'),
+            onPressed: () => _aksiPo(idx, 'pdf'),
           ),
           IconButton(
             icon: const Icon(Icons.delete, size: 20, color: Colors.red),
             tooltip: 'Hapus PO tersimpan',
-            onPressed: () => _hapusArsipPo(idx),
+            onPressed: () => _aksiPo(idx, 'hapus'),
           ),
         ]),
       ),
@@ -2903,6 +2899,28 @@ class _S extends ConsumerState<HomeDaftarPO> {
 
   // Aksi baris PO arsip: edit / preview / pdf — ketiganya memuat PO dulu,
   // sama seperti tap kartu PO lama, lalu jalankan aksi yang diminta.
+  // SATU-SATUNYA tempat aksi PO diputuskan. Ikon biru di dalam aplikasi
+  // dan ikon hitam di widget WAJIB memanggil fungsi ini — jangan ada
+  // switch aksi kedua di tempat lain, supaya keduanya tidak bisa beda.
+  // Tanda tangan mengikuti file ini: idx (bukan Map po, bukan pos widget),
+  // karena _bukaArsipPo / _hapusArsipPo / _poKeIndex di file ini pakai idx.
+  Future<void> _aksiPo(int idx, String aksi) async {
+    switch (aksi) {
+      case 'edit':
+      case 'preview':
+      case 'pdf':
+      case 'buka':
+        _bukaArsipPo(idx, aksi);
+        break;
+      case 'hapus':
+        await _hapusArsipPo(idx);
+        break;
+      default:
+        _poKeIndex(idx);
+        break;
+    }
+  }
+
   void _bukaArsipPo(int idx, String aksi) {
     if (idx < 0 || idx >= _poTersimpan.length) return;
     _poKeIndex(idx);
