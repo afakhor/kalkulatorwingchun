@@ -3019,6 +3019,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       case 'buka':
         _bukaArsipPo(idx, aksi);
         break;
+      case 'cek':
+        // V15: ikon lingkaran widget -> balik status dicek PO ini.
+        // Sebelumnya 'cek' jatuh ke default (_poKeIndex) jadi cuma
+        // membuka PO, centangnya tidak berubah.
+        await _toggleCekArsipPo(idx);
+        break;
       case 'hapus':
         await _hapusArsipPo(idx);
         break;
@@ -3053,6 +3059,32 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     setState(() => _poTersimpan.removeAt(idx));
+    await PoHomescreenSync.simpan(_poTersimpan);
+  }
+
+  // V15: toggle dicek 1 PO dari ikon lingkaran homescreen widget.
+  // Pakai PoDatabase.updatePo yang sudah ada (tanda tangan sama dengan
+  // yang dipakai tempat lain), lalu sync ulang supaya widget langsung
+  // menampilkan centang baru.
+  Future<void> _toggleCekArsipPo(int idx) async {
+    if (idx < 0 || idx >= _poTersimpan.length) return;
+    final po = _poTersimpan[idx];
+    final dbId = po['dbId'] as int?;
+    if (dbId == null) return;
+    final dicekSekarang = po['dicek'] == true || po['dicek'] == 1;
+    try {
+      await _db.updatePo(
+        id: dbId,
+        tanggal: '${po['tanggal'] ?? ''}',
+        pelanggan: '${po['pelanggan'] ?? ''}',
+        total: ((po['total'] as num?)?.toDouble() ?? 0),
+        items: List<Map<String, dynamic>>.from((po['items'] as List?) ?? []),
+        nomorWA: '${po['nomorWA'] ?? ''}',
+        dicek: !dicekSekarang,
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _poTersimpan[idx]['dicek'] = !dicekSekarang ? 1 : 0);
     await PoHomescreenSync.simpan(_poTersimpan);
   }
 
