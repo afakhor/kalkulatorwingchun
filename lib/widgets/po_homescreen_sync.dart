@@ -13,15 +13,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///    Sisi Kotlin membaca file + key yang sama persis.
 /// 3. Flutter memanggil MethodChannel 'po_widget' -> 'update' supaya provider
 ///    langsung refresh, tanpa menunggu updatePeriodMillis 30 menit.
-/// 4. Saat 1 IKON di-tap di widget, MainActivity menulis dbId PO itu ke key
-///    SESUAI AKSINYA (bukan semuanya ke key buka):
-///      edit    -> 'po_widget_buka_dbid'
-///      preview -> 'po_widget_buka_preview_dbid'
-///      pdf     -> 'po_widget_buka_pdf_dbid'
-///      hapus   -> 'po_widget_hapus_dbid'
-///      cek     -> 'po_widget_toggle_cek_dbid'
-///    [ambilAksiWidget] membaca SATU aksi yang tertunda (yang pertama ketemu),
-///    lalu menghapus key-nya, supaya tidak dijalankan berulang-ulang.
+/// 4. Saat 1 IKON di-tap di widget, MainActivity V2 menulis DUA key:
+///      'po_widget_buka_dbid'   -> dbId PO itu
+///      'po_widget_aksi_dibuka' -> 'edit' / 'preview' / 'pdf' /
+///                                  'hapus' / 'cek'
+///    Home membacanya lewat ambilPoDibuka() + ambilAksiDibuka() di
+///    _cekPoDariWidget(), lalu _aksiPo menjalankan aksi yang tepat.
+///    Kedua key dihapus sesudah dibaca sekali.
 class PoHomescreenSync {
   static const _channel = MethodChannel('po_widget');
   static const _keyData = 'po_widget_data';
@@ -30,6 +28,9 @@ class PoHomescreenSync {
   static const _keyPdf = 'po_widget_buka_pdf_dbid';
   static const _keyHapus = 'po_widget_hapus_dbid';
   static const _keyCek = 'po_widget_toggle_cek_dbid';
+  // V3: key aksi yang dibaca _cekPoDariWidget di home (V14) lewat
+  // ambilAksiDibuka(). MainActivity V2 menulis key ini + key dbId.
+  static const _keyAksi = 'po_widget_aksi_dibuka';
 
   /// Kirim snapshot [_poTersimpan] ke homescreen widget.
   /// Panggil setiap kali arsip berubah: sesudah _muatDariDB, sesudah simpan PO,
@@ -136,27 +137,17 @@ class PoHomescreenSync {
     return dbId;
   }
 
-  /// Baca SATU aksi widget yang tertunda (edit / preview / pdf / hapus / cek).
-  /// Dipanggil sekali sesudah _muatDariDB di initState, berdampingan dengan
-  /// ambilPoDibuka(). Kembalikan null kalau tidak ada tap dari widget.
-  /// Bentuk: {'aksi': 'preview', 'dbId': 12}.
-  /// Key yang dibaca LANGSUNG dihapus, supaya aksi tidak keulang tiap buka app.
-  static Future<Map<String, dynamic>?> ambilAksiWidget() async {
+  /// Baca aksi widget yang tertunda: 'edit' / 'preview' / 'pdf' /
+  /// 'hapus' / 'cek' — ditulis MainActivity V2 ke key _keyAksi.
+  /// Dipanggil _cekPoDariWidget() sesudah ambilPoDibuka().
+  /// Key LANGSUNG dihapus sesudah dibaca, supaya aksi tidak keulang
+  /// tiap aplikasi balik ke depan. Kembalikan null kalau tidak ada aksi.
+  static Future<String?> ambilAksiDibuka() async {
     final prefs = await SharedPreferences.getInstance();
-    const pasangan = [
-      ('edit', _keyBuka),
-      ('preview', _keyPreview),
-      ('pdf', _keyPdf),
-      ('hapus', _keyHapus),
-      ('cek', _keyCek),
-    ];
-    for (final (aksi, key) in pasangan) {
-      final dbId = prefs.getInt(key);
-      if (dbId != null) {
-        await prefs.remove(key);
-        return {'aksi': aksi, 'dbId': dbId};
-      }
+    final aksi = prefs.getString(_keyAksi);
+    if (aksi != null) {
+      await prefs.remove(_keyAksi);
     }
-    return null;
+    return aksi;
   }
 }
