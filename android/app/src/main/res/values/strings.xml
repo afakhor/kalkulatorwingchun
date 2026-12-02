@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="kalkulator_baskoro_wingchun">Arsip PO</string>
+    <string name="deskripsi_widget_po">Arsip PO</string>
 </resources>
