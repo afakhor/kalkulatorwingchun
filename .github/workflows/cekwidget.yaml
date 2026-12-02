@@ -1,0 +1,78 @@
+name: Cek Widget PO
+
+# Jalankan di tiap push / pull request, sebelum build APK.
+# Tujuannya: memastikan file widget yang benar (V4/V6) yang kepasang,
+# bukan file lama yang bikin ikon semua buka hal yang sama / hitungan 0 PO.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  cek-widget-po:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cek penanda file widget PO
+        run: |
+          set -e
+          gagal() { echo "❌ GAGAL: $1"; exit 1; }
+
+          MA="android/app/src/main/kotlin/com/example/kalkulator_po/MainActivity.kt"
+          PROVIDER="android/app/src/main/kotlin/com/example/kalkulator_po/PoWidgetProvider.kt"
+          HOME="lib/features/po/home_daftar_po.dart"
+          LAYOUT="android/app/src/main/res/layout/po_widget_layout.xml"
+          ROWPO="android/app/src/main/res/layout/po_widget_row_po.xml"
+          INFO="android/app/src/main/res/xml/po_widget_info.xml"
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+
+          echo "== 1. MainActivity.kt =="
+          grep -Fq "FIX_TAP_FOLDER_V4_AKSI_HANGAT" "$MA" || gagal "MainActivity.kt bukan V4 (tidak ada FIX_TAP_FOLDER_V4_AKSI_HANGAT)"
+          grep -Fq "kirimTapKeDart" "$MA" || gagal "MainActivity.kt tidak ada kirimTapKeDart()"
+          grep -Fq "catch (_: Exception)" "$MA" || gagal "MainActivity.kt tidak ada catch (_: Exception)"
+          if grep -Fq "catch (_)" "$MA"; then gagal "MainActivity.kt masih ada catch (_) tanpa tipe - ini yang bikin build gagal"; fi
+          echo "✅ MainActivity.kt OK"
+
+          echo "== 2. PoWidgetProvider.kt =="
+          grep -Fq "FIX_TAP_FOLDER_V6_HITUNG" "$PROVIDER" || gagal "PoWidgetProvider.kt bukan V6 (tidak ada FIX_TAP_FOLDER_V6_HITUNG)"
+          grep -Fq "hitungTanggal" "$PROVIDER" || gagal "PoWidgetProvider.kt tidak ada hitungTanggal (hitungan folder kastamer)"
+          grep -Fq "hitungPo" "$PROVIDER" || gagal "PoWidgetProvider.kt tidak ada hitungPo (hitungan folder tanggal)"
+          grep -Fq "2000 + pos * 10 + 1" "$PROVIDER" || gagal "PoWidgetProvider.kt tidak ada requestCode beda per ikon edit"
+          grep -Fq "2000 + pos * 10 + 4" "$PROVIDER" || gagal "PoWidgetProvider.kt tidak ada requestCode beda per ikon hapus"
+          echo "✅ PoWidgetProvider.kt OK"
+
+          echo "== 3. home_daftar_po.dart =="
+          grep -Fq "po_widget_tap" "$HOME" || gagal "home_daftar_po.dart tidak ada pendengar po_widget_tap (tap ikon saat aplikasi jalan tidak diproses)"
+          grep -Fq "_cekPoDariWidget" "$HOME" || gagal "home_daftar_po.dart tidak ada _cekPoDariWidget"
+          grep -Fq "_bukaArsipPo" "$HOME" || gagal "home_daftar_po.dart tidak ada _bukaArsipPo"
+          grep -Fq "_hapusArsipPo" "$HOME" || gagal "home_daftar_po.dart tidak ada _hapusArsipPo"
+          grep -Fq "ambilAksiDibuka" "$HOME" || gagal "home_daftar_po.dart tidak ada ambilAksiDibuka"
+          echo "✅ home_daftar_po.dart OK"
+
+          echo "== 4. po_widget_layout.xml =="
+          grep -Fq "V4b" "$LAYOUT" || gagal "po_widget_layout.xml bukan V4b"
+          grep -Fq 'android:id="@+id/daftar_statis"' "$LAYOUT" || gagal "po_widget_layout.xml tidak ada daftar_statis"
+          if grep -Fq "ScrollView" "$LAYOUT"; then gagal "po_widget_layout.xml masih ada ScrollView"; fi
+          if grep -Fq "ListView" "$LAYOUT"; then gagal "po_widget_layout.xml masih ada ListView"; fi
+          echo "✅ po_widget_layout.xml OK"
+
+          echo "== 5. po_widget_row_po.xml =="
+          for id in row_po_edit row_po_preview row_po_pdf row_po_hapus; do
+            grep -Fq "$id" "$ROWPO" || gagal "po_widget_row_po.xml tidak ada id $id"
+          done
+          echo "✅ po_widget_row_po.xml OK"
+
+          echo "== 6. po_widget_info.xml =="
+          grep -Fq "V4b" "$INFO" || gagal "po_widget_info.xml bukan V4b"
+          grep -Fq 'android:description="Arsip PO"' "$INFO" || gagal "po_widget_info.xml description bukan teks langsung Arsip PO"
+          echo "✅ po_widget_info.xml OK"
+
+          echo "== 7. AndroidManifest.xml =="
+          grep -Fq 'android:launchMode="singleTop"' "$MANIFEST" || gagal "AndroidManifest.xml MainActivity bukan singleTop"
+          grep -Fq "PoWidgetProvider" "$MANIFEST" || gagal "AndroidManifest.xml tidak ada receiver PoWidgetProvider"
+          grep -Fq 'android:label="Kalkulator Dagang"' "$MANIFEST" || gagal "AndroidManifest.xml label bukan Kalkulator Dagang"
+          echo "✅ AndroidManifest.xml OK"
+
+          echo "🎉 Semua file widget PO sudah versi yang benar."
