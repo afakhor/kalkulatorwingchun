@@ -22,6 +22,13 @@ import 'package:sqflite/sqflite.dart';
 //   barang            -> daftar barang LS (kode, nama, kategori, harga1, satuan, varian, satuanList)
 //   step_draf         -> step CEK yang sedang dikerjakan (draf). Disimpan tiap step berubah,
 //                        dimuat lagi saat buka aplikasi — jadi tutup aplikasi tidak hilang.
+//
+// TAMBAHAN FIX (tanpa mengubah fungsi lain):
+//   - hapusPoDraf()      -> bersihkan draf PO aktif setelah PO tersimpan.
+//                           Tanpa ini PO berikutnya mulai dari sisa PO lama -> merge / timpa.
+//   - sudahAdaNomorPo()  -> cek nomor PO sudah dipakai atau belum, dipakai pemanggil
+//                           untuk memutuskan insert vs update dari nomor, bukan dari
+//                           ingatan variabel yang bisa basi.
 class PoDatabase {
   static const _namaFile = 'po_kalkulator.sqlite';
   static const _versi = 9; // v4: + nama_barang | v5: + harga_acuan/satuan_angka/op_satuan | v6: + tabel barang & step_draf (draf CEK anti-hilang) | v7: + nomor_wa/dicek di po_tersim | v8: + kolom namaOrang/nomorWA di tabel pelanggan (untuk CustomerNotifier), + satuan di item/log/step_draf, + tabel po_draf (PO aktif anti-hilang) | v9: + harga_list & satuan_per_varian di tabel barang (FIX: Harga Varian 2+ tidak jadi 0 setelah restart)
@@ -366,7 +373,6 @@ class PoDatabase {
     await db.delete('po_item_tersimpan', where: 'po_id = ?', whereArgs: [id]);
     await _tulisItems(db, id, items);
   }
-
   Future<void> hapusPo(int id) async {
     final db = await _database;
     await db.delete('po_item_tersimpan', where: 'po_id = ?', whereArgs: [id]);
@@ -680,7 +686,6 @@ class PoDatabase {
       });
     }
   }
-
   // ===== PO DRAF (PO aktif / PO Recent, belum jadi PO tersimpan) =====
   // PO aktif disimpan terpisah dari step CEK, biar tutup/buka kalkulator tidak hilang.
   Future<List<Map<String, dynamic>>> muatPoDraf() async {
@@ -712,6 +717,23 @@ class PoDatabase {
         });
       }
     });
+  }
+
+  // ===== FIX PO2 TIMPA PO1 (TAMBAHAN, tidak mengubah fungsi lain) =====
+  // Draf PO aktif HARUS dibersihkan setelah PO tersimpan. Kalau tidak,
+  // PO berikutnya mulai dengan isi PO lama -> merge / timpa.
+  Future<void> hapusPoDraf() async {
+    final db = await _database;
+    await db.delete('po_draf');
+  }
+
+  // Dipakai pemanggil SEBELUM simpan untuk memutuskan insert vs update
+  // dari nomor, bukan dari ingatan variabel yang bisa basi.
+  Future<bool> sudahAdaNomorPo(String nomor) async {
+    final db = await _database;
+    final rows = await db.query('po_tersimpan',
+        columns: ['id'], where: 'nomor = ?', whereArgs: [nomor], limit: 1);
+    return rows.isNotEmpty;
   }
 
   Future<void> close() async {
