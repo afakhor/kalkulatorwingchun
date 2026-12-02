@@ -1,57 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- android/app/src/main/res/layout/po_widget_layout.xml -->
-<!-- V4b: perbaikan "Couldn't add widget" dari V4.
-     V4 pakai ScrollView — ternyata ScrollView TIDAK didukung RemoteViews,
-     layout gagal di-inflate dan launcher menolak menambah widget.
-     V4b buang ScrollView: daftar_statis LinearLayout biasa, baris yang
-     tidak muat terpotong (clip). Provider V4 TIDAK berubah. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@android:color/white"
-    android:padding="8dp">
-
-    <!-- Header: tap buka aplikasi biasa. -->
-    <LinearLayout
-        android:id="@+id/widget_header"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Arsip PO"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:textColor="@android:color/black" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="BASKORO WINGCHUN"
-            android:textSize="10sp"
-            android:textColor="#666666" />
-    </LinearLayout>
-
-    <!-- Daftar statis: diisi Provider lewat addView. TANPA ScrollView. -->
-    <LinearLayout
-        android:id="@+id/daftar_statis"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical" />
-
-    <!-- Tampil kalau daftar kosong. -->
-    <TextView
-        android:id="@+id/widget_kosong"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Belum ada PO tersimpan."
-        android:textColor="#999999"
-        android:gravity="center"
-        android:visibility="gone" />
-</LinearLayout>
+<!-- android/app/src/main/res/xml/po_widget_info.xml -->
+<!-- V4b: description teks langsung "Arsip PO", bukan @string/... -->
+<!-- Kalau description pakai @string, AAPT di GitHub Actions gagal: -->
+<!-- "description must be a string reference" terbalik - yang benar teks langsung. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/po_widget_layout"
+    android:description="Arsip PO"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />
