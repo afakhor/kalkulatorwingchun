@@ -24,10 +24,6 @@ class PoHomescreenSync {
   static const _channel = MethodChannel('po_widget');
   static const _keyData = 'po_widget_data';
   static const _keyBuka = 'po_widget_buka_dbid';
-  static const _keyPreview = 'po_widget_buka_preview_dbid';
-  static const _keyPdf = 'po_widget_buka_pdf_dbid';
-  static const _keyHapus = 'po_widget_hapus_dbid';
-  static const _keyCek = 'po_widget_toggle_cek_dbid';
   // V3: key aksi yang dibaca _cekPoDariWidget di home (V14) lewat
   // ambilAksiDibuka(). MainActivity V2 menulis key ini + key dbId.
   static const _keyAksi = 'po_widget_aksi_dibuka';
