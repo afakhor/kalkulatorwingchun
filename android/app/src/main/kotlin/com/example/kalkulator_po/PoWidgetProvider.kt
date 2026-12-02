@@ -1,9 +1,18 @@
 package com.example.kalkulator_po
-// FIX_TAP_FOLDER_V6_HITUNG — Provider rakit baris widget LANGSUNG, tanpa ListView / RemoteViewsService / fill-in intent.
-// V3 gagal di HP karena klik ListView pakai template + fill-in intent: kalau template kedaluwarsa /
-// launcher tidak meneruskan fill-in, tap diam walaupun semua kode benar. V4 ini tiap baris punya
-// PendingIntent SENDIRI yang eksplisit (action + extra sudah tertanam, tidak ada fill-in).
-// PoWidgetService.kt tidak dipakai lagi — boleh dibiarkan, tidak merusak apa-apa.
+// FIX_TAP_FOLDER_V7_HITUNG — REVISI LENGKAP, cek & recek.
+// Perbaikan dari V6:
+// 1. HITUNG 0 PO: hitungTanggal / hitungPo di V6 dihitung dari `tampil`
+//    (daftar yang SUDAH terfilter). Kalau folder tertutup, baris d/p tidak
+//    masuk tampil -> hitungan 0. Di V7 hitung dari `rowsMentah` (sebelum
+//    filter), disimpan ke mapTanggal / mapPo.
+// 2. TAP CUMA BUKA APLIKASI: Intent ke MainActivity di V6 cuma
+//    FLAG_ACTIVITY_NEW_TASK. Di V7 ditambah CLEAR_TOP | SINGLE_TOP supaya
+//    onNewIntent() di MainActivity benar-benar kepanggil.
+// 3. KUNCI TANGGAL SALAH SAAT PINDAH HALAMAN: kalau halaman dimulai dari
+//    baris d/p (bukan k), kastamerBaris di V6 kosong -> kunci d: jadi
+//    "d:|tanggal" -> tap folder tanggal tidak cocok dengan yang disimpan.
+//    Di V7 kastamerBaris dihitung dulu dari baris sebelum halaman.
+// Logika lain TIDAK diubah / TIDAK dihapus.
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -41,8 +50,6 @@ class PoWidgetProvider : AppWidgetProvider() {
                 return
             }
             ACTION_HALAMAN_SEBELUMNYA, ACTION_HALAMAN_BERIKUTNYA -> {
-                // Tombol halaman: geser halaman, simpan, refresh. Jumlah halaman
-                // dihitung ulang di updateAppWidget, jadi di sini cukup geser.
                 val prefsH = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
                 var hal = prefsH.getInt(KEY_HALAMAN, 0)
                 hal = if (intent.action == ACTION_HALAMAN_SEBELUMNYA) maxOf(0, hal - 1) else hal + 1
@@ -55,7 +62,8 @@ class PoWidgetProvider : AppWidgetProvider() {
                 val buka = Intent(context, MainActivity::class.java).apply {
                     action = intent.action
                     putExtra(EXTRA_PO_DBID, intent.getIntExtra(EXTRA_PO_DBID, -1))
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // FIX 2: tanpa CLEAR_TOP | SINGLE_TOP, onNewIntent tidak kepanggil.
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
                 context.startActivity(buka)
                 return
@@ -95,8 +103,6 @@ class PoWidgetProvider : AppWidgetProvider() {
             for (id in ids) updateAppWidget(context, manager, id)
         }
 
-        // PendingIntent per baris: requestCode UNIK per baris/tombol, kalau sama
-        // Android menimpa PendingIntent lama dan semua baris jadi kirim extra yang sama.
         private fun klikBaris(
             context: Context,
             requestCode: Int,
@@ -124,7 +130,6 @@ class PoWidgetProvider : AppWidgetProvider() {
         ) {
             val views = RemoteViews(context.packageName, R.layout.po_widget_layout)
 
-            // Header: tap buka aplikasi biasa.
             val bukaApp = PendingIntent.getActivity(
                 context,
                 1,
@@ -133,7 +138,6 @@ class PoWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_header, bukaApp)
 
-            // Baca snapshot + state buka (logika filter SAMA dengan arsip in-app).
             val prefs = context.getSharedPreferences(
                 "FlutterSharedPreferences", Context.MODE_PRIVATE
             )
@@ -142,12 +146,12 @@ class PoWidgetProvider : AppWidgetProvider() {
             val buka = bukaPrefs.getStringSet(KEY_BUKA, emptySet()) ?: emptySet()
 
             val tampil = JSONArray()
-            var totalRows = 0
+            var rowsMentah = JSONArray()
             if (!mentah.isNullOrEmpty()) {
                 try {
                     val data = JSONObject(mentah)
                     val rows = data.optJSONArray("rows") ?: JSONArray()
-                    totalRows = rows.length()
+                    rowsMentah = rows
                     var kastamerAktif = ""
                     var tanggalAktif = ""
                     var kastamerBuka = false
@@ -174,44 +178,36 @@ class PoWidgetProvider : AppWidgetProvider() {
                         }
                     }
                 } catch (_: Exception) {
-                    // Snapshot rusak: tampilkan kosong, jangan crash widget.
                 }
             }
 
-            // HITUNG dari urutan baris (bukan dari field snapshot, karena field
-            // 'jumlahPo' tidak pernah ada di snapshot -> tampil 0 PO).
-            // 'k': hitung baris 'd' sampai 'k' berikutnya = jumlah folder tanggal.
-            // 'd': hitung baris 'p' sampai 'd'/'k' berikutnya = jumlah PO.
-            val hitungTanggal = IntArray(tampil.length())
-            val hitungPo = IntArray(tampil.length())
-            for (pos in 0 until tampil.length()) {
-                val rowH = tampil.optJSONObject(pos) ?: continue
-                if (rowH.optString("t", "") == "k") {
-                    var c = 0
-                    var j = pos + 1
-                    while (j < tampil.length()) {
-                        val rj = tampil.optJSONObject(j) ?: break
-                        if (rj.optString("t", "") == "k") break
-                        if (rj.optString("t", "") == "d") c++
-                        j++
+            // FIX 1: HITUNG dari rowsMentah (SEBELUM filter), bukan dari tampil.
+            // mapTanggal: "namaKastamer" -> jumlah folder tanggal di kastamer itu.
+            // mapPo: "namaKastamer|tanggal" -> jumlah PO di tanggal itu.
+            val mapTanggal = mutableMapOf<String, Int>()
+            val mapPo = mutableMapOf<String, Int>()
+            var kastamerHitung = ""
+            var tanggalHitung = ""
+            for (i in 0 until rowsMentah.length()) {
+                val r = rowsMentah.optJSONObject(i) ?: continue
+                when (r.optString("t", "")) {
+                    "k" -> {
+                        kastamerHitung = r.optString("nama", "")
+                        tanggalHitung = ""
+                        if (!mapTanggal.containsKey(kastamerHitung)) mapTanggal[kastamerHitung] = 0
                     }
-                    hitungTanggal[pos] = c
-                } else if (rowH.optString("t", "") == "d") {
-                    var c = 0
-                    var j = pos + 1
-                    while (j < tampil.length()) {
-                        val rj = tampil.optJSONObject(j) ?: break
-                        val tj = rj.optString("t", "")
-                        if (tj == "d" || tj == "k") break
-                        c++
-                        j++
+                    "d" -> {
+                        tanggalHitung = r.optString("tanggal", "")
+                        mapTanggal[kastamerHitung] = (mapTanggal[kastamerHitung] ?: 0) + 1
+                        mapPo["$kastamerHitung|$tanggalHitung"] = 0
                     }
-                    hitungPo[pos] = c
+                    else -> {
+                        val kunciPo = "$kastamerHitung|$tanggalHitung"
+                        mapPo[kunciPo] = (mapPo[kunciPo] ?: 0) + 1
+                    }
                 }
             }
 
-            // HALAMAN: tampil dipotong jadi 1 halaman (8 baris). Halaman disimpan
-            // di SharedPreferences yang sama, jadi tidak hilang saat HP restart.
             val halamanPrefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
             var halaman = halamanPrefs.getInt(KEY_HALAMAN, 0)
             val totalHalaman = maxOf(1, (tampil.length() + BARIS_PER_HALAMAN - 1) / BARIS_PER_HALAMAN)
@@ -223,10 +219,15 @@ class PoWidgetProvider : AppWidgetProvider() {
             val mulai = halaman * BARIS_PER_HALAMAN
             val sampai = minOf(mulai + BARIS_PER_HALAMAN, tampil.length())
 
-            // Rakit baris satu per satu ke LinearLayout daftar_statis.
             views.removeAllViews(R.id.daftar_statis)
             val jumlah = sampai
+            // FIX 3: cari kastamer terakhir SEBELUM halaman, supaya kunci
+            // tanggal benar walau halaman dimulai dari baris d / p.
             var kastamerBaris = ""
+            for (i in 0 until minOf(mulai, tampil.length())) {
+                val rAwal = tampil.optJSONObject(i) ?: continue
+                if (rAwal.optString("t", "") == "k") kastamerBaris = rAwal.optString("nama", "")
+            }
             for (pos in mulai until jumlah) {
                 val row = tampil.optJSONObject(pos) ?: continue
                 when (row.optString("t", "")) {
@@ -243,12 +244,11 @@ class PoWidgetProvider : AppWidgetProvider() {
                         )
                         baris.setTextViewText(
                             R.id.row_kastamer_total,
-                            "${hitungTanggal[pos]} tanggal \u2022 ${rupiah(row.optDouble("total", 0.0))}"
+                            "${mapTanggal[nama] ?: 0} tanggal \u2022 ${rupiah(row.optDouble("total", 0.0))}"
                         )
                         baris.setTextViewText(
                             R.id.row_kastamer_panah, if (terbuka) "\u25BC" else "\u25B6"
                         )
-                        // Klik LANGSUNG, tanpa fill-in: action + kunci sudah di dalam PendingIntent.
                         baris.setOnClickPendingIntent(
                             R.id.baris_kastamer,
                             klikBaris(context, 1000 + pos, ACTION_TOGGLE_FOLDER, "k:$nama", -1)
@@ -265,7 +265,7 @@ class PoWidgetProvider : AppWidgetProvider() {
                         baris.setTextViewText(R.id.row_tanggal_teks, tanggal)
                         baris.setTextViewText(
                             R.id.row_tanggal_total,
-                            "${hitungPo[pos]} PO \u2022 ${rupiah(row.optDouble("total", 0.0))}"
+                            "${mapPo["$kastamerBaris|$tanggal"] ?: 0} PO \u2022 ${rupiah(row.optDouble("total", 0.0))}"
                         )
                         baris.setTextViewText(
                             R.id.row_tanggal_panah, if (terbuka) "\u25BC" else "\u25B6"
@@ -319,9 +319,6 @@ class PoWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // Tombol HALAMAN di bawah daftar (bukan ScrollView, bukan ListView).
-            // Tampil hanya kalau ada: sebelumnya kalau bukan halaman pertama,
-            // berikutnya kalau belum halaman terakhir.
             if (totalHalaman > 1) {
                 if (halaman > 0) {
                     val nav = RemoteViews(context.packageName, R.layout.po_widget_row_tanggal)
