@@ -83,3 +83,17 @@ jobs:
           echo "✅ AndroidManifest.xml OK"
 
           echo "🎉 Semua file widget PO sudah versi yang benar."
+
+      - name: Debug - tampilkan file yang benar-benar ada di repo
+        if: always()
+        run: |
+          echo "--- res/xml/ ---"
+          ls -la android/app/src/main/res/xml/ || true
+          echo "--- res/layout/ (file po_widget*) ---"
+          ls -la android/app/src/main/res/layout/ | grep -i "po_widget" || true
+          echo "--- kotlin/ ---"
+          ls -la android/app/src/main/kotlin/com/example/kalkulator_po/ || true
+          echo "--- isi awal po_widget_info.xml ---"
+          head -n 5 android/app/src/main/res/xml/po_widget_info.xml || true
+          echo "--- ada penanda V4b di info? ---"
+          grep -n "V4b" android/app/src/main/res/xml/po_widget_info.xml || echo "TIDAK ADA V4b di po_widget_info.xml"
