@@ -138,7 +138,7 @@ class HomeDaftarPO extends ConsumerStatefulWidget {
   ConsumerState<HomeDaftarPO> createState() => _S();
 }
 
-class _S extends ConsumerState<HomeDaftarPO> {
+class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   final PoDatabase _db = PoDatabase();
   Map<String, String> _aliasCopas = {};
   Timer? _timerSimpanDB;
@@ -146,6 +146,15 @@ class _S extends ConsumerState<HomeDaftarPO> {
   @override
   void initState() {
     super.initState();
+    // FIX V8: handler tap widget dipasang DI SINI (di initState), bukan
+    // menunggu _muatDariDB selesai. Sebelumnya tap yang datang saat DB
+    // masih dimuat tidak ada handler-nya -> hilang -> cuma buka aplikasi.
+    WidgetsBinding.instance.addObserver(this);
+    MethodChannel('po_widget').setMethodCallHandler((call) async {
+      if (call.method == 'po_widget_tap' && mounted) {
+        await _cekPoDariWidget();
+      }
+    });
     _muatDariDB();
   }
 
@@ -158,6 +167,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timerSimpanDB?.cancel();
     _nomorWAC.dispose();
     _pelangganC.dispose();
@@ -190,6 +200,17 @@ class _S extends ConsumerState<HomeDaftarPO> {
   }
 
   @override
+  // FIX V8: tiap aplikasi balik ke depan (tap ikon widget / tap baris),
+  // baca ulang prefs. Ini jalur utama sekarang — tidak lagi bergantung
+  // pada MethodChannel po_widget_tap yang bisa datang sebelum handler ada.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed && mounted) {
+      _cekPoDariWidget();
+    }
+  }
+
   void setState(VoidCallback fn) {
     super.setState(fn);
     _jadwalSimpanDB();
@@ -328,8 +349,16 @@ class _S extends ConsumerState<HomeDaftarPO> {
     try {
       final dbId = await PoHomescreenSync.ambilPoDibuka();
       if (dbId == null || !mounted) return;
-      final idx = _poTersimpan.indexWhere((pp) => pp['dbId'] == dbId);
-      if (idx < 0) return;
+      var idx = _poTersimpan.indexWhere((pp) => pp['dbId'] == dbId);
+      if (idx < 0) {
+        // FIX V8: cold start — prefs kebaca sebelum _poTersimpan terisi.
+        // Jangan buang tap-nya: prefs SUDAH terhapus sekali baca, jadi
+        // tunggu list terisi, lalu coba sekali lagi.
+        await Future.delayed(const Duration(milliseconds: 800));
+        if (!mounted) return;
+        idx = _poTersimpan.indexWhere((pp) => pp['dbId'] == dbId);
+        if (idx < 0) return;
+      }
       // Aksi dari tombol widget: edit / preview / pdf / hapus / buka.
       // Tanpa aksi (tap baris PO) -> 'buka'. Cari pakai dbId (BUKAN pos
       // widget, karena pos bisa bergeser kalau halaman widget berubah).
@@ -353,6 +382,11 @@ class _S extends ConsumerState<HomeDaftarPO> {
   bool adaQtyHitung = false;
   double? _qtyMPlus;
   bool _habisMPlus = false;
+  // V13: index baris PO yang sedang diedit via keypad. -1 = tidak ada.
+  // Diisi saat tap field baris PO (lihat _aktifkanField), dibaca oleh
+  // M+ keypad untuk REVISI baris itu, bukan nambah baris baru.
+  int _poBarisDiedit = -1;
+  bool _sedangAkhiriPO = false; // Guard: = penutup PO jangan jalan 2x.
   double memori = 0;
 
   double? _hargaAcuanVarian;
@@ -605,6 +639,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
       _stripTengahTerbuka = true;
       _tombolKuningAktif = (_tombolKuningAktif == tombol) ? '' : tombol;
       poTerbuka = false;
+      // V13: pindah panel = niat baru. M+ sesudah LS harus TAMBAH
+      // barang baru, bukan merevisi baris PO yang tadi sempat di-tap.
+      _poBarisDiedit = -1;
       _resetKeyboard();
     });
   }
@@ -1032,6 +1069,9 @@ class _S extends ConsumerState<HomeDaftarPO> {
                             size: 18, color: Colors.red),
                       ),
                     ],
+                    // V12 (KOREKSI): + di kartu ini = onChainTambah —
+                    // nambah step chain (x, ÷, +, -, POT). TIDAK buka LS.
+                    // Tambah barang pakai tombol besar + di baris chip PO.
                     if (onChainTambah != null)
                       OutlinedButton(
                           onPressed: onChainTambah, child: const Text('+')),
@@ -1722,6 +1762,51 @@ class _S extends ConsumerState<HomeDaftarPO> {
     }
   }
 
+  // ATURAN PO BARU (V10) — pagination < PO n/m > = PEMILIH PO.
+  // < dari PO baru -> PO tersimpan terakhir. > dari PO tersimpan
+  // terakhir -> slot PO baru (kertas kosong, nomor berikutnya).
+  // V12: chip + PO Baru JADI tombol besar + di baris chip PO.
+  // Fungsinya tambah barang di nomor PO yang aktif (buka LS),
+  // BUKAN bikin PO baru. PO baru tetap lewat = sesudah M+.
+  // Yang menyiapkan PO baru tinggal pagination > dari PO terakhir.
+  void _siapkanPOBaru() {
+    setState(() {
+      _tulisUlangPO([]);
+      _bersihkanChainPO();
+      _disposeMapCtrls(_poCtrls);
+      _poTerbukaIndex = -1;
+      _poRevisi = false;
+      _poDicek = false;
+      _poTerpilih = {};
+      var maxNomor = 0;
+      for (final pp in _poTersimpan) {
+        final n = (pp['nomorInt'] as num?)?.toInt() ?? 0;
+        if (n > maxNomor) maxNomor = n;
+      }
+      _poNomor = maxNomor + 1;
+      _pelangganC.clear();
+      _nomorWAC.clear();
+    });
+  }
+
+  void _poSebelumnya() {
+    if (_poTersimpan.isEmpty) return;
+    if (_poTerbukaIndex < 0) {
+      _poKeIndex(_poTersimpan.length - 1); // Dari PO baru -> PO terakhir.
+    } else if (_poTerbukaIndex > 0) {
+      _poKeIndex(_poTerbukaIndex - 1);
+    }
+  }
+
+  void _poBerikutnya() {
+    if (_poTerbukaIndex < 0) return; // Sudah di slot PO baru (paling baru).
+    if (_poTerbukaIndex < _poTersimpan.length - 1) {
+      _poKeIndex(_poTerbukaIndex + 1);
+    } else {
+      _siapkanPOBaru(); // Dari PO terakhir -> slot PO baru.
+    }
+  }
+
   void _poKeIndex(int idx) {
     if (idx < 0 || idx >= _poTersimpan.length) return;
     final po = _poTersimpan[idx];
@@ -1754,11 +1839,30 @@ class _S extends ConsumerState<HomeDaftarPO> {
       _pelangganC.text = '${po['pelanggan'] ?? ''}';
       _nomorWAC.text = '${po['nomorWA'] ?? ''}';
       _poRevisi = true;
+      // FIX V10: centang hijau = status PO yang DIPILIH. Sebelumnya
+      // _poDicek tidak dimuat di sini, jadi badge 'Sudah dicek' dan
+      // ikon centang tidak pernah mengikuti PO yang dipilih pagination.
+      _poDicek = (po['dicek'] as bool?) ?? false;
+      _poTerpilih = {};
       poTerbuka = true;
     });
   }
 
-  Future<void> _simpanCepatDariNomorPO() async => _simpanPO();
+  // ATURAN PO BARU (V9) — ikon save hijau HANYA untuk UPDATE PO yang
+  // sedang diedit (revisi). PO baru TIDAK lewat sini: PO baru tersimpan
+  // otomatis saat tekan = sesudah M+. Kalau dipencet saat bukan revisi,
+  // jangan simpan duplikat — kasih tahu saja cara yang benar.
+  Future<void> _simpanCepatDariNomorPO() async {
+    if (!_poRevisi) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PO baru tersimpan otomatis saat tekan = sesudah M+. Ikon ini hanya untuk update PO yang sedang diedit.'),
+        ),
+      );
+      return;
+    }
+    await _simpanPO();
+  }
 
   Future<void> _simpanPO() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -1793,7 +1897,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
         .toList();
     int? dbId;
     if (_poRevisi) {
-      final idx = _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor);
+      final idx = (_poTerbukaIndex >= 0 && _poTerbukaIndex < _poTersimpan.length) ? _poTerbukaIndex : _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor); // FIX TIMPA: cari pakai _poTerbukaIndex, bukan nomorInt
       dbId = idx >= 0 ? _poTersimpan[idx]['dbId'] as int? : null;
       if (dbId != null) {
         try {
@@ -1835,8 +1939,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
     if (!mounted) return;
     setState(() {
       if (_poRevisi) {
-        final idx =
-            _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor);
+        final idx = (_poTerbukaIndex >= 0 && _poTerbukaIndex < _poTersimpan.length) ? _poTerbukaIndex : _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor); // FIX TIMPA
         final tanggalLama = idx >= 0
             ? '${_poTersimpan[idx]['tanggal'] ?? tanggalSimpan}'
             : tanggalSimpan;
@@ -1876,6 +1979,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
       _nomorWAC.clear();
       _poDicek = false;
       _poRevisi = false;
+      _poBarisDiedit = -1;
       _sembunyiSaranPelanggan = false;
       _resetKeyboard();
     });
@@ -3092,19 +3196,31 @@ class _S extends ConsumerState<HomeDaftarPO> {
               padding: const EdgeInsets.all(6),
               decoration: const BoxDecoration(
                   color: Color(0xFF2EBD5A), shape: BoxShape.circle),
-              child: const Icon(Icons.save, size: 18, color: Colors.white),
+              child: Icon(
+                // V10: ikon ini MENUNJUKKAN status PO yang dipilih —
+                // centang kalau PO ini sudah dicek, save kalau belum.
+                // Tap-nya tetap save/update, dan hanya jalan saat revisi
+                // (lihat _simpanCepatDariNomorPO di V9).
+                _poDicek ? Icons.check_circle : Icons.save,
+                size: 18,
+                color: Colors.white,
+              ),
             ),
           ),
           const SizedBox(width: 4),
           InkWell(
-            onTap: _poTerbukaIndex > 0
-                ? () => _poKeIndex(_poTerbukaIndex - 1)
+            onTap: _poTersimpan.isNotEmpty &&
+                    (_poTerbukaIndex < 0 || _poTerbukaIndex > 0)
+                ? _poSebelumnya
                 : null,
             child: Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 color:
-                    _poTerbukaIndex > 0 ? Colors.teal : Colors.grey.shade300,
+                    _poTersimpan.isNotEmpty &&
+                            (_poTerbukaIndex < 0 || _poTerbukaIndex > 0)
+                        ? Colors.teal
+                        : Colors.grey.shade300,
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.chevron_left,
@@ -3121,15 +3237,11 @@ class _S extends ConsumerState<HomeDaftarPO> {
             ),
           ),
           InkWell(
-            onTap: _poTerbukaIndex >= 0 &&
-                    _poTerbukaIndex < _poTersimpan.length - 1
-                ? () => _poKeIndex(_poTerbukaIndex + 1)
-                : null,
+            onTap: _poTerbukaIndex >= 0 ? _poBerikutnya : null,
             child: Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: _poTerbukaIndex >= 0 &&
-                        _poTerbukaIndex < _poTersimpan.length - 1
+                color: _poTerbukaIndex >= 0
                     ? Colors.teal
                     : Colors.grey.shade300,
                 shape: BoxShape.circle,
@@ -3167,7 +3279,7 @@ class _S extends ConsumerState<HomeDaftarPO> {
                   angka: true,
                   padat: true)),
         ]),
-        if (_poTersimpan.isNotEmpty) ...[
+        ...[  // V12: baris chip selalu tampil untuk tombol besar +.
           const SizedBox(height: 6),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -3191,14 +3303,40 @@ class _S extends ConsumerState<HomeDaftarPO> {
                     onPressed: () => _poKeIndex(pi),
                   ),
                 ),
-              ActionChip(
-                label: const Text('+ PO Baru', style: TextStyle(fontSize: 11)),
-                onPressed: () => setState(() {
-                  _poTerbukaIndex = -1;
-                  _poRevisi = false;
-                  _pelangganC.clear();
-                  _nomorWAC.clear();
-                }),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Tooltip(
+                  message: 'Tambah barang ke PO ini (buka LS)',
+                  child: InkWell(
+                    // V12: tombol besar + ini PENGGANTI chip + PO Baru.
+                    // Fungsinya tambah barang di nomor PO yang aktif:
+                    // tap -> panel LS terbuka -> pilih barang ->
+                    // kembali ke kalkulator -> M+ iterasi.
+                    onTap: () {
+                      _commitSemuaBarisPO();
+                      _onTapTombolKuning('LS');
+                    },
+                    borderRadius: BorderRadius.circular(22),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF0F766E),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Center(
+                        child: Text(
+                          '+',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ]),
           ),
@@ -3360,9 +3498,17 @@ class _S extends ConsumerState<HomeDaftarPO> {
                           }
                         });
                       },
+                      // V12: edit 1 baris lalu M+ = revisi baris itu.
+                      // _commitSemuaBarisPO baca ulang semua controller
+                      // dan hitung ulang jumlah tiap baris.
                       onMPlus: () {
+                        _poBarisDiedit = -1;
                         _commitSemuaBarisPO();
                         setState(() {});
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                              content: Text('Baris ${i + 1} direvisi.')),
+                        );
                       },
                     );
                   },
@@ -3501,6 +3647,14 @@ class _S extends ConsumerState<HomeDaftarPO> {
         _sembunyiSaranPelanggan = false;
       }
       _sembunyiSaranField = false;
+      // V13: tap field baris PO (tag 'po-<index>-...') -> baris itu
+      // yang diedit via keypad. Tap field lain -> bukan edit baris PO.
+      final tagAktif = tag ?? '';
+      if (tagAktif.startsWith('po-')) {
+        _poBarisDiedit = int.tryParse(tagAktif.split('-')[1]) ?? -1;
+      } else {
+        _poBarisDiedit = -1;
+      }
     });
   }
 
@@ -4585,21 +4739,52 @@ class _S extends ConsumerState<HomeDaftarPO> {
     _potOp = '';
   }
 
-  void _akhiriSatuPO() {
-    _commitSemuaBarisPO();
-    _simpanSemuaKeDB();
-    final hasilHitung = hitungPO(ref.read(poProvider));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-            'PO ${_nomorPO()} selesai - Total ${formatRupiah(hasilHitung.totalAkhir)} - ketik PO berikutnya'),
-      ),
-    );
-    setState(() {
-      poTerbuka = false;
-      _tombolKuningAktif = '';
-      _resetKeyboard();
-    });
+  // ATURAN PO BARU (V9) — = sesudah M+ = PENUTUP PO, bukan cuma hitung.
+  // LS -> pilih barang -> M+ iterasi -> = : PO tersimpan dengan nomor
+  // yang tampil sekarang. PO berikutnya otomatis nomor +1, tanpa tap
+  // chip PO Baru (chip itu dihapus). Kalau yang ditutup PO revisi, PO itu
+  // di-UPDATE (nomor sama), lalu nomor berikutnya juga naik ke max + 1.
+  // Sebelumnya fungsi ini TIDAK pernah memanggil _simpanPO — PO cuma
+  // disimpan sebagai draf, tidak pernah masuk arsip. Itu sebabnya nomor
+  // tidak pernah iterasi 001 -> 002 sendiri.
+  Future<void> _akhiriSatuPO() async {
+    if (_sedangAkhiriPO) return;
+    _sedangAkhiriPO = true;
+    try {
+      _commitSemuaBarisPO();
+      if (_bacaBarisPO().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('PO kosong, M+ dulu 1 baris.')),
+        );
+        return;
+      }
+      final nomorSelesai = _nomorPO();
+      final wasRevisi = _poRevisi;
+      await _simpanPO(); // Baru: nomor naik. Revisi: update PO yang dibuka.
+      if (wasRevisi) {
+        var maxNomor = 0;
+        for (final pp in _poTersimpan) {
+          final n = (pp['nomorInt'] as num?)?.toInt() ?? 0;
+          if (n > maxNomor) maxNomor = n;
+        }
+        _poNomor = maxNomor + 1;
+        _poTerbukaIndex = -1;
+      }
+      if (!mounted) return;
+      setState(() {
+        poTerbuka = false;
+        _tombolKuningAktif = '';
+        _resetKeyboard();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'PO $nomorSelesai selesai - PO berikutnya ${_nomorPO()}'),
+        ),
+      );
+    } finally {
+      _sedangAkhiriPO = false;
+    }
   }
 
   void _inputPersen() {
@@ -4917,6 +5102,33 @@ class _S extends ConsumerState<HomeDaftarPO> {
         }
         entryBaru = true;
       } else if (t == 'M+') {
+        // V13 (KLARIFIKASI): M+ KEYPAD mengakhiri edit 1 baris PO.
+        // Alur: dari edit PO -> kembali ke aplikasi utama (keypad) ->
+        // tap field baris -> + hijau nambah step chain (x, ÷, +, -, POT)
+        // -> tekan M+ keypad -> baris itu kehitung ulang + tersimpan,
+        // balik lagi ke edit PO. TIDAK buka LS, TIDAK nambah baris baru.
+        // Cabang ini jalan kalau ada baris PO yang sedang diedit
+        // (field-nya terakhir di-tap). Kalau tidak ada, M+ jalan
+        // seperti biasa: tambah barang dari LS ke PO.
+        if (_poBarisDiedit >= 0 &&
+            _poBarisDiedit < ref.read(poProvider).items.length) {
+          _commitSemuaBarisPO(); // Baca ulang controller, hitung ulang.
+          final idxRevisi = _poBarisDiedit;
+          _poBarisDiedit = -1;
+          _habisMPlus = true; // = berikutnya menutup PO ini.
+          _tombolKuningAktif = 'PO'; // Balik lagi ke edit PO.
+          poTerbuka = true;
+          layar = '0';
+          entryBaru = true;
+          Future.microtask(() {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Baris ${idxRevisi + 1} direvisi.')),
+              );
+            }
+          });
+          return;
+        }
         final hargaTerpilihM = barangDipilih == null
             ? -1
             : (int.tryParse("${barangDipilih!["harga1"]}") ?? -1);
