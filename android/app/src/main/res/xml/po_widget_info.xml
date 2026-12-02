@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- android/app/src/main/res/xml/po_widget_info.xml -->
-<!-- V4b: description teks langsung "Arsip PO", bukan @string/... -->
-<!-- Kalau description pakai @string, AAPT di GitHub Actions gagal. -->
+<!-- V4c: description WAJIB @string/... - AAPT menolak teks langsung. -->
+<!-- Bukti: AAPT error "'Arsip PO' is incompatible with attribute -->
+<!-- description (attr) reference" saat description teks langsung. -->
+<!-- Isi teks "Arsip PO" ada di res/values/strings.xml -->
+<!-- (string deskripsi_widget_po), bukan di file ini. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp"
     android:minHeight="110dp"
@@ -12,4 +15,4 @@
     android:widgetCategory="home_screen"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
-    android:description="Arsip PO" />
+    android:description="@string/deskripsi_widget_po" />
