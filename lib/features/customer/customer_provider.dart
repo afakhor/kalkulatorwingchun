@@ -2,8 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/po_database.dart';
 import '../po/po_models.dart';
 
-// Daftar Orang - cari by namaOrang, bukan ID, karena P2P ingatnya nama orang
-// Tersimpan persisten di PoDatabase (SQLite)
+// Daftar Orang - cari by namaOrang, bukan ID, karena P2P ingatnya nama orang.
+// Tersimpan persisten di PoDatabase (SQLite) BESERTA nomor WA-nya.
+//
+// PENTING - JANGAN pakai versi CI18 di file ini: versi CI18 memanggil
+// _db.simpanPelanggan(nama) saja sehingga nomor WA DIBUANG setiap kali
+// simpan, dan _muatDariDb mengisi nomorWA: '' untuk semua orang.
+// Akibatnya: saran orang muncul tapi selalu "tanpa WA", dan auto-lengkap
+// nama -> WA tidak pernah bisa jalan karena WA tidak pernah tersimpan.
+// Versi ini memakai simpanDataPelanggan(id, namaOrang, nomorWA) yang
+// menyimpan WA-nya juga.
 class CustomerNotifier extends Notifier<List<Customer>> {
   final PoDatabase _db = PoDatabase();
 
