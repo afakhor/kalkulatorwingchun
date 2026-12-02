@@ -13,13 +13,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///    Sisi Kotlin membaca file + key yang sama persis.
 /// 3. Flutter memanggil MethodChannel 'po_widget' -> 'update' supaya provider
 ///    langsung refresh, tanpa menunggu updatePeriodMillis 30 menit.
-/// 4. Saat PO di-tap di widget, MainActivity menulis dbId PO itu ke key
-///    'po_widget_buka_dbid'. [ambilPoDibuka] membacanya sekali lalu menghapus,
-///    supaya tidak terbuka berulang-ulang tiap aplikasi dibuka.
+/// 4. Saat 1 IKON di-tap di widget, MainActivity menulis dbId PO itu ke key
+///    SESUAI AKSINYA (bukan semuanya ke key buka):
+///      edit    -> 'po_widget_buka_dbid'
+///      preview -> 'po_widget_buka_preview_dbid'
+///      pdf     -> 'po_widget_buka_pdf_dbid'
+///      hapus   -> 'po_widget_hapus_dbid'
+///      cek     -> 'po_widget_toggle_cek_dbid'
+///    [ambilAksiWidget] membaca SATU aksi yang tertunda (yang pertama ketemu),
+///    lalu menghapus key-nya, supaya tidak dijalankan berulang-ulang.
 class PoHomescreenSync {
   static const _channel = MethodChannel('po_widget');
   static const _keyData = 'po_widget_data';
   static const _keyBuka = 'po_widget_buka_dbid';
+  static const _keyPreview = 'po_widget_buka_preview_dbid';
+  static const _keyPdf = 'po_widget_buka_pdf_dbid';
+  static const _keyHapus = 'po_widget_hapus_dbid';
+  static const _keyCek = 'po_widget_toggle_cek_dbid';
 
   /// Kirim snapshot [_poTersimpan] ke homescreen widget.
   /// Panggil setiap kali arsip berubah: sesudah _muatDariDB, sesudah simpan PO,
@@ -78,15 +88,16 @@ class PoHomescreenSync {
             totalSemua += total;
             jumlahPo++;
             rows.add({
-              't': 'p', // daun PO, bisa di-tap
-              'dbId': po['dbId'],
+              't': 'p', // daun PO, bisa di-tap per ikon
+              'dbId': po['dbId'] ?? po['id'],
               'nomor': '${po['nomor'] ?? ''}',
               // Daun PO tampilkan label grupnya, jadi PO tanpa nama di widget
               // tampil 'kastamer', bukan 'Tanpa Nama'.
               'pelanggan': entriKastamer.key,
               'total': total,
               'jumlahItem': (po['items'] as List?)?.length ?? 0,
-              'dicek': po['dicek'] == true,
+              // dicek bisa bool (baru) atau 0/1 (dari DB) — Kotlin baca keduanya.
+              'dicek': po['dicek'] == true || po['dicek'] == 1,
             });
           }
         }
@@ -113,6 +124,7 @@ class PoHomescreenSync {
   }
 
   /// Baca dbId PO yang di-tap di homescreen widget, sekali saja.
+  /// Dipakai jalur EDIT (kompatibel dengan kode lama).
   /// Dipanggil sekali sesudah _muatDariDB di initState.
   /// Kembalikan null kalau tidak ada tap dari widget.
   static Future<int?> ambilPoDibuka() async {
@@ -122,5 +134,29 @@ class PoHomescreenSync {
       await prefs.remove(_keyBuka);
     }
     return dbId;
+  }
+
+  /// Baca SATU aksi widget yang tertunda (edit / preview / pdf / hapus / cek).
+  /// Dipanggil sekali sesudah _muatDariDB di initState, berdampingan dengan
+  /// ambilPoDibuka(). Kembalikan null kalau tidak ada tap dari widget.
+  /// Bentuk: {'aksi': 'preview', 'dbId': 12}.
+  /// Key yang dibaca LANGSUNG dihapus, supaya aksi tidak keulang tiap buka app.
+  static Future<Map<String, dynamic>?> ambilAksiWidget() async {
+    final prefs = await SharedPreferences.getInstance();
+    const pasangan = [
+      ('edit', _keyBuka),
+      ('preview', _keyPreview),
+      ('pdf', _keyPdf),
+      ('hapus', _keyHapus),
+      ('cek', _keyCek),
+    ];
+    for (final (aksi, key) in pasangan) {
+      final dbId = prefs.getInt(key);
+      if (dbId != null) {
+        await prefs.remove(key);
+        return {'aksi': aksi, 'dbId': dbId};
+      }
+    }
+    return null;
   }
 }
