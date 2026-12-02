@@ -1,71 +1,41 @@
-package com.example.kalkulator_po
-// FIX_TAP_FOLDER_V4_AKSI_HANGAT — file ini yang bikin folder bisa ditap. Kalau baris ini tidak ada di filemu, berarti file LAMA yang masih kepasang.
-// FIX V4.1: simpanPoDariIntent dipanggil di onNewIntent + configureFlutterEngine (sudah ada),
-// ditambah FLAG CLEAR_TOP|SINGLE_TOP di Provider supaya onNewIntent benar-benar kepanggil,
-// bukan buka MainActivity baru yang initState-nya belum siap.
+// =====================================================================
+// PATCH MainActivity.kt V2 — terima aksi per ikon dari homescreen widget.
+//
+// V2 ini MENGGANTIKAN patch V1. Alasannya: home_daftar_po.dart (V14)
+// sudah punya jalur dispatch sendiri — _cekPoDariWidget() membaca DUA
+// key: ambilPoDibuka() untuk dbId, lalu ambilAksiDibuka() untuk aksinya.
+// Jadi MainActivity harus menulis KEDUA key itu, bukan 5 key per aksi.
+// JANGAN tambah fungsi _tanganiAksiWidget di home — jalur itu sudah ada.
+// =====================================================================
 
-import android.content.Context
-import android.content.Intent
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
+// ---- POTONGAN 1: panggil di onCreate, sesudah super.onCreate(...) ----
+//   tanganiIntentWidget(intent)
+//
+// ---- POTONGAN 2: tambah override ini di dalam class MainActivity ----
+//   override fun onNewIntent(intent: Intent) {
+//       super.onNewIntent(intent)
+//       setIntent(intent)
+//       tanganiIntentWidget(intent)
+//   }
+//
+// ---- POTONGAN 3: fungsi ini (tempel di dalam class MainActivity) ----
 
-class MainActivity : FlutterActivity() {
-
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "po_widget")
-            .setMethodCallHandler { call, result ->
-                if (call.method == "update") {
-                    val manager = android.appwidget.AppWidgetManager.getInstance(this)
-                    val ids = manager.getAppWidgetIds(
-                        android.content.ComponentName(this, PoWidgetProvider::class.java)
-                    )
-                    val update = Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
-                        putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-                    }
-                    sendBroadcast(update)
-                    result.success(true)
-                } else {
-                    result.notImplemented()
-                }
-            }
-        simpanPoDariIntent(intent)
-        kirimTapKeDart()
+    /// Terima tap ikon per baris dari homescreen widget.
+    /// Provider mengirim action "PO_WIDGET_AKSI" + fill-in intent
+    /// (aksi + dbId) dari ikon yang di-tap di PoWidgetService.
+    /// Ditulis 2 key yang dibaca Flutter:
+    ///   flutter.po_widget_buka_dbid     -> dbId PO (dibaca ambilPoDibuka)
+    ///   flutter.po_widget_aksi_dibuka   -> "edit"/"preview"/"pdf"/"hapus"/"cek"
+    ///                                      (dibaca ambilAksiDibuka)
+    /// Keduanya dihapus Flutter sesudah dibaca sekali, jadi tidak keulang.
+    private fun tanganiIntentWidget(intent: Intent?) {
+        if (intent?.action != "PO_WIDGET_AKSI") return
+        val aksi = intent.getStringExtra("aksi") ?: return
+        val dbId = intent.getIntExtra("dbId", -1)
+        if (dbId < 0) return
+        getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+            .edit()
+            .putInt("flutter.po_widget_buka_dbid", dbId)
+            .putString("flutter.po_widget_aksi_dibuka", aksi)
+            .apply()
     }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        simpanPoDariIntent(intent)
-        kirimTapKeDart()
-    }
-
-    private fun kirimTapKeDart() {
-        try {
-            flutterEngine?.let { engine ->
-                MethodChannel(engine.dartExecutor.binaryMessenger, "po_widget")
-                    .invokeMethod("po_widget_tap", null)
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun simpanPoDariIntent(intent: Intent?) {
-        val dbId = intent?.getIntExtra("po_dbid", -1) ?: -1
-        if (dbId >= 0) {
-            val aksi = when (intent?.action) {
-                "PO_WIDGET_EDIT_PO" -> "edit"
-                "PO_WIDGET_PREVIEW_PO" -> "preview"
-                "PO_WIDGET_PDF_PO" -> "pdf"
-                "PO_WIDGET_HAPUS_PO" -> "hapus"
-                else -> "buka"
-            }
-            getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                .edit()
-                .putInt("flutter.po_widget_buka_dbid", dbId)
-                .putString("flutter.po_widget_aksi", aksi)
-                .apply()
-        }
-    }
-}
