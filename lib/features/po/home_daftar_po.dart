@@ -467,6 +467,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
 
   final Map<String, double> _satuanBaseline = {};
 
+  // V24 FIX ANALYZER (CI merah: unused_element): _pecahOtomatis TIDAK
+  // dihapus — sengaja disimpan. V20 mematikannya untuk default baris
+  // karena bikin [Harga] tampil separuh (5000 -> 2500 x 2). Dipakai
+  // lagi nanti hanya kalau ada alur yang memang butuh belah harga
+  // otomatis. Ignore ini untuk deklarasi ini saja, bukan untuk file.
+  // ignore: unused_element
   Map<String, double> _pecahOtomatis(double harga) {
     if (harga < 2000) return {'dasar': harga, 'bagi': 1};
     for (var b in [2, 3, 4, 5, 6, 8, 10, 12]) {
