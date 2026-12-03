@@ -59,7 +59,7 @@ private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.Rem
                 setTextViewText(R.id.row_kastamer_total, formatRp(row.optDouble("total", 0.0)))
             }
             "d" -> RemoteViews(ctx.packageName, R.layout.po_widget_row_tanggal).apply {
-                setTextViewText(R.id.row_tanggal_nama, row.optString("tanggal", ""))
+                setTextViewText(R.id.row_tanggal_teks, row.optString("tanggal", ""))
                 setTextViewText(R.id.row_tanggal_total, formatRp(row.optDouble("total", 0.0)))
             }
             else -> barisPo(row)
