@@ -31,7 +31,7 @@ import 'package:sqflite/sqflite.dart';
 //                           ingatan variabel yang bisa basi.
 class PoDatabase {
   static const _namaFile = 'po_kalkulator.sqlite';
-  static const _versi = 9; // v4: + nama_barang | v5: + harga_acuan/satuan_angka/op_satuan | v6: + tabel barang & step_draf (draf CEK anti-hilang) | v7: + nomor_wa/dicek di po_tersim | v8: + kolom namaOrang/nomorWA di tabel pelanggan (untuk CustomerNotifier), + satuan di item/log/step_draf, + tabel po_draf (PO aktif anti-hilang) | v9: + harga_list & satuan_per_varian di tabel barang (FIX: Harga Varian 2+ tidak jadi 0 setelah restart)
+  static const _versi = 10; // v4: + nama_barang | v5: + harga_acuan/satuan_angka/op_satuan | v6: + tabel barang & step_draf (draf CEK anti-hilang) | v7: + nomor_wa/dicek di po_tersim | v8: + kolom namaOrang/nomorWA di tabel pelanggan (untuk CustomerNotifier), + satuan di item/log/step_draf, + tabel po_draf (PO aktif anti-hilang) | v9: + harga_list & satuan_per_varian di tabel barang (FIX: Harga Varian 2+ tidak jadi 0 setelah restart) | v10: + chain (JSON TEXT) di po_item_tersimpan, step_draf & po_draf + db_id_revisi di po_draf (FIX: chain POT / + / - / x tidak hilang setelah restart)
 
   Future<Database>? _dbFuture;
 
@@ -70,6 +70,11 @@ class PoDatabase {
             'qty REAL NOT NULL, '
             'jumlah REAL NOT NULL, '
             'satuan TEXT NOT NULL DEFAULT \'\', '
+            // FIX CHAIN V10: chain per baris PO disimpan sebagai JSON
+            // TEXT, misal [{"ops":"POT","angka":10,"user":true,"source":""}].
+            // Tanpa kolom ini, _tulisItems membuang chain -> sesudah
+            // restart total PO hitung ulang tanpa POT / chain lain.
+            'chain TEXT NOT NULL DEFAULT \'[]\', '
             'urutan INTEGER NOT NULL, '
             'FOREIGN KEY (po_id) REFERENCES po_tersimpan (id))',
           );
@@ -130,6 +135,8 @@ class PoDatabase {
             'qty REAL NOT NULL, '
             'jumlah REAL NOT NULL, '
             'satuan TEXT NOT NULL DEFAULT \'\', '
+            // FIX CHAIN V10: chain per step CEK (sama seperti PO).
+            'chain TEXT NOT NULL DEFAULT \'[]\', '
             'urutan INTEGER NOT NULL)',
           );
           // v7: draf PO aktif (PO Recent) — biar tutup aplikasi tidak hilang.
@@ -142,6 +149,11 @@ class PoDatabase {
             'jumlah REAL NOT NULL, '
             'satuan TEXT NOT NULL DEFAULT \'\', '
             'step TEXT NOT NULL DEFAULT \'\', '
+            // FIX CHAIN V10: chain per baris PO aktif + dbId PO yang
+            // sedang direvisi (supaya draf revisi tidak jadi PO baru
+            // duplikat sesudah restart).
+            'chain TEXT NOT NULL DEFAULT \'[]\', '
+            'db_id_revisi INTEGER, '
             'urutan INTEGER NOT NULL)',
           );
         },
@@ -279,6 +291,31 @@ class PoDatabase {
               await db.execute("UPDATE pelanggan SET namaOrang = nama WHERE namaOrang IS NULL OR namaOrang = ''");
             } catch (_) {}
           }
+          if (oldVersion < 10) {
+            // v10 FIX CHAIN: DB lama (v9 ke bawah) tidak punya kolom
+            // chain / db_id_revisi -> tambah, jangan hapus tabel /
+            // jangan hapus data lama. Chain PO lama yang sudah
+            // terlanjur tersimpan tanpa chain memang tidak bisa
+            // dipulihkan (tidak pernah ditulis) -> isi ulang sekali
+            // lewat edit baris PO, setelah itu tersimpan permanen.
+            // Pola try/catch sama seperti v4-v9 di atas.
+            try {
+              await db.execute(
+                  "ALTER TABLE po_item_tersimpan ADD COLUMN chain TEXT NOT NULL DEFAULT '[]'");
+            } catch (_) {}
+            try {
+              await db.execute(
+                  "ALTER TABLE step_draf ADD COLUMN chain TEXT NOT NULL DEFAULT '[]'");
+            } catch (_) {}
+            try {
+              await db.execute(
+                  "ALTER TABLE po_draf ADD COLUMN chain TEXT NOT NULL DEFAULT '[]'");
+            } catch (_) {}
+            try {
+              await db.execute(
+                  'ALTER TABLE po_draf ADD COLUMN db_id_revisi INTEGER');
+            } catch (_) {}
+          }
           if (oldVersion < 9) {
             // v9 FIX BUG RESTART: DB lama (v8 ke bawah) tidak punya kolom harga_list &
             // satuan_per_varian, jadi simpanBarang lama membuang Harga Varian 2+ dan satuan
@@ -296,6 +333,33 @@ class PoDatabase {
             } catch (_) {}
           }
         });
+  }
+
+  // ===== FIX CHAIN V10: helper encode/decode chain =====
+  // Chain = List<Map> {ops, angka, user, source}. Disimpan sebagai
+  // JSON TEXT di 1 kolom (tidak perlu tabel baru, tidak perlu ubah
+  // pemanggil). Decode selalu aman: JSON rusak / kolom belum ada /
+  // nilai null -> [] (baris tetap tampil, tanpa chain).
+  static String _chainKeJson(dynamic chain) {
+    try {
+      final list = (chain as List?) ?? [];
+      return jsonEncode(
+          list.map((e) => Map<String, dynamic>.from(e as Map)).toList());
+    } catch (_) {
+      return '[]';
+    }
+  }
+
+  static List<Map<String, dynamic>> _chainDariDb(dynamic raw) {
+    try {
+      final dec = jsonDecode('${raw ?? '[]'}');
+      if (dec is List) {
+        return dec
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
   }
 
   // ===== PO =====
@@ -326,6 +390,10 @@ class PoDatabase {
                   "qty": (e['qty'] as num).toDouble(),
                   "jumlah": (e['jumlah'] as num).toDouble(),
                   "satuan": e['satuan'] ?? '',
+                  // FIX CHAIN V10: chain ikut dimuat. Dulu kunci ini
+                  // tidak ada -> _poKeIndex/_muatPO membaca chain []
+                  // -> total PO hitung ulang tanpa POT sesudah restart.
+                  "chain": _chainDariDb(e['chain']),
                 })
             .toList(),
       });
@@ -395,6 +463,9 @@ class PoDatabase {
         'qty': (e["qty"] as num?)?.toDouble() ?? 0,
         'jumlah': (e["jumlah"] as num?)?.toDouble() ?? 0,
         'satuan': "${e["satuan"] ?? ''}",
+        // FIX CHAIN V10: chain ikut ditulis. Dulu kunci 'chain' dari
+        // pemanggil dibuang di sini -> hilang sesudah restart.
+        'chain': _chainKeJson(e["chain"]),
         'urutan': k,
       });
     }
@@ -663,6 +734,8 @@ class PoDatabase {
           "qty": (r['qty'] as num?)?.toDouble() ?? 0,
           "jumlah": (r['jumlah'] as num?)?.toDouble() ?? 0,
           "satuan": "${r['satuan'] ?? '' }",
+          // FIX CHAIN V10: chain step CEK ikut dimuat.
+          "chain": _chainDariDb(r['chain']),
         }).toList();
   }
 
@@ -682,6 +755,8 @@ class PoDatabase {
         'qty': (it["qty"] as num?)?.toDouble() ?? 0,
         'jumlah': (it["jumlah"] as num?)?.toDouble() ?? 0,
         'satuan': "${it["satuan"] ?? ''}",
+        // FIX CHAIN V10: chain step CEK ikut ditulis.
+        'chain': _chainKeJson(it["chain"]),
         'urutan': urutan++,
       });
     }
@@ -698,6 +773,9 @@ class PoDatabase {
       'jumlah': (r['jumlah'] as num?)?.toDouble() ?? 0,
       'satuan': r['satuan'] ?? '',
       'step': r['step'] ?? '',
+      // FIX CHAIN V10: chain PO aktif + tautan revisi ikut dimuat.
+      'chain': _chainDariDb(r['chain']),
+      'dbIdRevisi': (r['db_id_revisi'] as num?)?.toInt(),
     }).toList();
   }
   Future<void> simpanPoDraf(List<Map<String, dynamic>> items) async {
@@ -713,6 +791,9 @@ class PoDatabase {
           'jumlah': (it['jumlah'] as num?)?.toDouble() ?? 0,
           'satuan': it['satuan'] ?? '',
           'step': it['step'] ?? '',
+          // FIX CHAIN V10: chain PO aktif + tautan revisi ikut ditulis.
+          'chain': _chainKeJson(it['chain']),
+          'db_id_revisi': (it['dbIdRevisi'] as num?)?.toInt(),
           'urutan': i,
         });
       }
