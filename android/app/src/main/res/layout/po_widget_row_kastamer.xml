@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- android/app/src/main/res/layout/po_widget_row_kastamer.xml -->
-<!-- Baris folder kastamer (level 1): ikon folder BIRU + panah buka/tutup. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/baris_kastamer"
     android:layout_width="match_parent"
