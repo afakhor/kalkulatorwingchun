@@ -385,6 +385,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   bool adaQtyHitung = false;
   double? _qtyMPlus;
   bool _habisMPlus = false;
+  // V20 FIX ANALYZER: dideklarasikan di sini — dipakai 11x
+  // (_commitSemuaBarisPO, _poKeIndex, _simpanPO, panel CEK, onMPlus,
+  // _inputSamaDengan) tapi belum pernah ada deklarasinya, jadi analyzer
+  // undefined_identifier di 6 tempat. true = PO ini sudah pernah M+,
+  // dipakai _inputSamaDengan untuk tahu "=" berikutnya = tutup PO.
+  bool _poPernahMPlus = false;
   // V13: index baris PO yang sedang diedit via keypad. -1 = tidak ada.
   // Diisi saat tap field baris PO (lihat _aktifkanField), dibaca oleh
   // M+ keypad untuk REVISI baris itu, bukan nambah baris baru.
@@ -954,9 +960,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           ]),
           const SizedBox(height: 8),
           Builder(builder: (ctx) {
+            // V20 FIX ANALYZER: `?? 0.0` bukan `?? 0` — angka bulat bikin
+            // tipe acuanNow jadi num, lalu satuanDef num, lalu
+            // _satuanBaseline.putIfAbsent (minta double) error.
             final acuanNow = double.tryParse(
                     cHarga.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-                0;
+                0.0;
             final acuanLS = _acuanDariLS['$tag-$index'];
             // V20: baris tanpa acuan LS (tambahbarang biasa / PO tersimpan)
             // HARUS tampil [Harga] = harga input persis, [Angka Satuan] = 1.
@@ -969,9 +978,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             final satuanDef = acuanLS != null
                 ? (acuanLS['hargaSatuan'] as double)
                 : acuanNow;
+            // V20 FIX ANALYZER: `: 1.0` bukan `: 1` — angka bulat bikin
+            // tipe bagiDef2 jadi num, lalu unitNow num, lalu
+            // _acuanDariOp(satuanNow, unitNow, ...) error 997:57.
             final bagiDef2 = acuanLS != null
                 ? (acuanLS['angkaSatuan'] as double)
-                : 1;
+                : 1.0;
             final keyOp = '$tag-$index-op';
             _opPecah.putIfAbsent(
                 keyOp, () => acuanLS != null ? (acuanLS['op']?.toString() ?? 'x') : 'x');
