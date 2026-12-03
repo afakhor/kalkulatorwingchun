@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- V10: baris daun PO di homescreen widget.
+     V9 + SATU TAMBAHAN: root LinearLayout kini punya id baris_po,
+     supaya tap teks PO (buka PO) bisa dipasangi PendingIntent sendiri
+     oleh PoWidgetProvider V10. Tanpa id ini, tap baris tidak bisa dibedakan
+     dari tap ikon-ikon di sebelahnya.
+     ID tiap ikon HARUS sama persis dengan yang dipakai Provider V10:
+     btn_po_cek / btn_po_edit / btn_po_preview / btn_po_pdf / btn_po_hapus.
+     PDF adalah TextView (kotak merah tulisan PDF), bukan ImageView. -->
 <!-- V9: baris daun PO di homescreen widget.
      ID tiap ikon HARUS sama persis dengan yang dipasangi fill-in intent
      di PoWidgetService: btn_po_cek / btn_po_edit / btn_po_preview /
      btn_po_pdf / btn_po_hapus. Kalau ID beda, tap ikon itu tidak jalan.
      PDF adalah TextView (kotak merah tulisan PDF), bukan ImageView. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/baris_po"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
