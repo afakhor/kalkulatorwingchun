@@ -656,6 +656,19 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
 
   void _onTapTombolKuning(String tombol) {
     if (_diFormTambahBarang) return;
+    // V22 TANPA TOMBOL BUKA PO BARU — tap LS = awal PO baru:
+    // - habis tap + besar (kunci tambahKe aktif) -> TETAP di PO itu (pola 2).
+    // - PO baru sedang berjalan (revisi=false, index=-1, ada baris) -> TETAP,
+    //   LS berikutnya cuma pilih barang berikutnya (pola 1 lanjut).
+    // - PO tersimpan sedang terbuka -> RESET ke PO baru kosong. Tanpa ini,
+    //   M+ sesudah LS akan nambah baris ke PO lama = merge yang tidak
+    //   diminta. PO lama tetap utuh di arsip, tidak tertimpa.
+    // PO baru tidak pernah dibuka lewat tombol — hanya lewat LS lalu =.
+    if (tombol == 'LS' &&
+        !_tambahKePoRevisi &&
+        (_poRevisi || _poTerbukaIndex >= 0)) {
+      _siapkanPOBaru();
+    }
     setState(() {
       _stripTengahTerbuka = true;
       _tombolKuningAktif = (_tombolKuningAktif == tombol) ? '' : tombol;
@@ -1536,7 +1549,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     final idx = int.tryParse(parts[1]) ?? -1;
     if (idx < 0) return;
     if (parts[0] == 'po') {
-      _commitSemuaBarisPO();
+      // V21: commit dari kotak pecah (tag 'po-i-satuanHarga-harga' /
+      // 'po-i-unit-unit') -> dorong pecah ke [Harga] baris itu saja.
+      // Commit dari kotak lain ([Harga], Qty, Satuan, chain) -> [Harga]
+      // tetap seperti yang diketik, tidak dihitung ulang dari pecah.
+      if (tag.contains('-satuanHarga-') || tag.contains('-unit-')) {
+        _commitSemuaBarisPO(pecahBaru: {idx});
+      } else {
+        _commitSemuaBarisPO();
+      }
     } else if (parts[0] == 'step') {
       _commitBarisStep(idx);
     }
@@ -1596,7 +1617,16 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
   }
 
-  List<Map<String, dynamic>> _bacaBarisPO() {
+  // V21 HARGA ACUAN KUNCI: [Harga] yang diketik user adalah acuan.
+  // Kotak pecah (Harga Acuan + Angka Satuan) HANYA mendorong ke [Harga]
+  // pada saat kotak pecah baris itu sendiri yang diedit (commit lewat
+  // _commitBaris dengan tag pecah -> pecahBaru berisi i). Commit lain
+  // (M+, =, save, ganti PO) TIDAK boleh menghitung ulang [Harga] dari
+  // kotak pecah — kotak pecah bisa berisi angka lama / step lain, dan
+  // itulah yang dulu membuat [Harga] berubah kacau tiap hitung ulang.
+  // Ops [step] (chain) tetap di kotaknya sendiri, hanya mengubah 'jumlah'
+  // lewat _hitungChain, tidak pernah dilipat ke [Harga].
+  List<Map<String, dynamic>> _bacaBarisPO({Set<int> pecahBaru = const {}}) {
     final po = ref.read(poProvider);
     final list = <Map<String, dynamic>>[];
     for (var i = 0; i < po.items.length; i++) {
@@ -1605,23 +1635,26 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
               (_poCtrls['$i-harga']?.text ?? '').replaceAll(RegExp(r'[^0-9.]'), '')) ??
           po.items[i].hargaSatuan.toDouble();
       // FIX 772JT: Angka Satuan (pu) dicatat untuk dedup chain di bawah.
-      // Harga sudah = pecah(ps, pu), jadi chain 'x pu' / '÷ pu' adalah duplikat.
-      // Deklarasi HARUS di atas pemakaian (baris 1512-1513) — kalau di bawah, analyzer error referenced_before_declaration.
+      // Hanya berlaku kalau pecah baru saja mendorong [Harga] baris ini:
+      // harga sudah = pecah(ps, pu), jadi chain 'x pu' / '÷ pu' duplikat.
+      // Kalau pecah tidak mendorong, pu basi tidak boleh memakan step user.
       var puDedup = 0.0;
       var pecahAktif = false;
-      final pecahSatuanC = _pecahCtrls['po-$i-satuanHarga'];
-      final pecahUnitC = _pecahCtrls['po-$i-unit'];
-      if (pecahSatuanC != null && pecahUnitC != null) {
-        final ps = double.tryParse(
-                pecahSatuanC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-            0;
-        final pu = double.tryParse(
-                pecahUnitC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-            0;
-        if (ps > 0 && pu > 0) {
-          harga = _acuanDariOp(ps, pu, _opPecah['po-$i-op'] ?? 'x');
-          puDedup = pu;
-          pecahAktif = true;
+      if (pecahBaru.contains(i)) {
+        final pecahSatuanC = _pecahCtrls['po-$i-satuanHarga'];
+        final pecahUnitC = _pecahCtrls['po-$i-unit'];
+        if (pecahSatuanC != null && pecahUnitC != null) {
+          final ps = double.tryParse(
+                  pecahSatuanC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+              0;
+          final pu = double.tryParse(
+                  pecahUnitC.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+              0;
+          if (ps > 0 && pu > 0) {
+            harga = _acuanDariOp(ps, pu, _opPecah['po-$i-op'] ?? 'x');
+            puDedup = pu;
+            pecahAktif = true;
+          }
         }
       }
       // FIX 772JT: Angka Satuan (pu) dicatat untuk dedup chain di bawah.
@@ -1735,8 +1768,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
   }
 
-  void _commitSemuaBarisPO() {
-    _tulisUlangPO(_bacaBarisPO());
+  // V21: pecahBaru = index baris yang kotak pecahnya baru diedit.
+  // Hanya baris itu yang [Harga]-nya dihitung ulang dari kotak pecah.
+  void _commitSemuaBarisPO({Set<int> pecahBaru = const {}}) {
+    _tulisUlangPO(_bacaBarisPO(pecahBaru: pecahBaru));
     // V19: tulis balik hasil parse ke kotak ANGKA — "2500000(" tampil lagi
     // jadi "2500000", "61.0" jadi "61". Kotak selalu menunjukkan angka yang
     // dipakai hitung, bukan sisa ketikan mentah. Dibaca dari poProvider
@@ -1871,13 +1906,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
   }
 
-  // ATURAN PO BARU (V10) — pagination < PO n/m > = PEMILIH PO.
-  // < dari PO baru -> PO tersimpan terakhir. > dari PO tersimpan
-  // terakhir -> slot PO baru (kertas kosong, nomor berikutnya).
+  // ATURAN PO BARU (V10, V22) — pagination < PO n/m > = PEMILIH PO
+  // antar PO tersimpan. < dari PO baru -> PO tersimpan terakhir.
+  // V22: > dari PO terakhir DIAM di PO terakhir — tidak ada lagi tombol
+  // / jalan "buka PO baru". PO baru lahir dari tap LS lalu = (pola 1).
   // V12: chip + PO Baru JADI tombol besar + di baris chip PO.
   // Fungsinya tambah barang di nomor PO yang aktif (buka LS),
-  // BUKAN bikin PO baru. PO baru tetap lewat = sesudah M+.
-  // Yang menyiapkan PO baru tinggal pagination > dari PO terakhir.
+  // BUKAN bikin PO baru. PO baru tetap lewat LS -> M+ -> =.
   void _siapkanPOBaru() {
     setState(() {
       _tulisUlangPO([]);
@@ -1915,9 +1950,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     if (_poTerbukaIndex < 0) return; // Sudah di slot PO baru (paling baru).
     if (_poTerbukaIndex < _poTersimpan.length - 1) {
       _poKeIndex(_poTerbukaIndex + 1);
-    } else {
-      _siapkanPOBaru(); // Dari PO terakhir -> slot PO baru.
     }
+    // V22: dari PO terakhir, > TIDAK lagi membuka slot PO baru.
+    // PO baru tidak punya tombol — lahir dari tap LS (pola 1).
+    // Diam di PO terakhir supaya tidak ada PO kosong yang kebuka diam-diam.
   }
 
   // V20: kembalikan chain PO yang tersimpan (dari _bacaBarisPO ->
@@ -3535,10 +3571,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                 child: Tooltip(
                   message: 'Tambah barang ke PO ini (buka LS)',
                   child: InkWell(
-                    // V12: tombol besar + ini PENGGANTI chip + PO Baru.
-                    // Fungsinya tambah barang di nomor PO yang aktif:
+                    // V12/V22: tombol besar + ini satu-satunya jalan nambah
+                    // baris ke PO yang sedang dibuka (pola 2). BUKAN tombol
+                    // buka PO baru — PO baru lahir dari tap LS (pola 1).
                     // tap -> panel LS terbuka -> pilih barang ->
-                    // kembali ke kalkulator -> M+ iterasi.
+                    // kembali ke kalkulator -> M+ iterasi -> = selesai.
                     onTap: () {
                       _commitSemuaBarisPO();
                       // V16: kunci target tambah-baris = PO yang statusnya
@@ -4618,46 +4655,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // Subtotal baris PO: qty x acuan, lalu rantai step (x/÷/+/-/POT).
   // Acuan = satuan ÷/x angkaSatuan, sama seperti rumus _bacaBarisPO.
   double _jumlahBarisPo(int i) {
+    // V21 SATU SUMBER: subtotal tampil = subtotal simpan = _bacaBarisPO().
+    // Dulu tampil dihitung dari kotak pecah (_acuanDariOp) sedangkan simpan
+    // dari [Harga] — angkanya bisa beda dan [Harga] kelihatan berubah.
+    // Sekarang tampil pakai [Harga] yang diketik + chain di kotaknya.
     final po = ref.read(poProvider);
     if (i < 0 || i >= po.items.length) return 0;
-    final acuanLS = _acuanDariLS['po-$i'];
-    final acuanNow = double.tryParse(
-            (_poCtrls['$i-harga']?.text ?? '')
-                .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-        0;
-    final pecah2 = _pecahOtomatis(acuanNow);
-    final satuanDef = acuanLS != null
-        ? (acuanLS['hargaSatuan'] as double)
-        : pecah2['dasar']!;
-    final bagiDef2 = acuanLS != null
-        ? (acuanLS['angkaSatuan'] as double)
-        : pecah2['bagi']!;
-    final satuanNow = double.tryParse(
-            (_pecahCtrls['po-$i-satuanHarga']?.text ?? '')
-                .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-        satuanDef;
-    final unitNow = double.tryParse(
-            (_pecahCtrls['po-$i-unit']?.text ?? '')
-                .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-        bagiDef2;
-    final opPecah = _opPecah['po-$i-op'] ?? 'x';
-    final qty = double.tryParse(
-            (_poCtrls['$i-qty']?.text ?? '')
-                .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-        0;
-    final chainHitung = <Map<String, dynamic>>[];
-    final chain = _poChain[i] ?? [];
-    for (var j = 0; j < chain.length; j++) {
-      chainHitung.add({
-        'ops': chain[j]['ops'],
-        'angka': double.tryParse(
-                (_chainCtrls['po-$i-chain-$j']?.text ?? '')
-                    .replaceAll(RegExp(r'[^0-9.]'), '')) ??
-            0,
-      });
-    }
-    return _hitungChain(
-        _acuanDariOp(satuanNow, unitNow, opPecah), qty, chainHitung);
+    final rows = _bacaBarisPO();
+    if (i < 0 || i >= rows.length) return 0;
+    return ((rows[i]['jumlah'] as num?)?.toDouble() ?? 0);
   }
 
   // Teks bawah layar: satuan + preview total baris PO yang di-tap.
@@ -6693,14 +6699,22 @@ class PoHomescreenSync {
           't': 'k', // header kastamer
           'nama': entriKastamer.key,
           'total': totalKastamer,
+          // V23: hitungan folder untuk widget (kastamer = jumlah tanggal).
+          'jumlahTanggal': entriKastamer.value.length,
         });
         for (final entriTanggal in entriKastamer.value.entries) {
           final totalTanggal = entriTanggal.value.fold<double>(0,
               (a, po) => a + ((po['total'] as num?)?.toDouble() ?? 0));
           rows.add({
             't': 'd', // subheader tanggal
+            // V23: 'nama' WAJIB — Provider V10/V11 menyaring baris
+            // tanggal pakai kunci "k:<nama>". Tanpa ini, tanggal tidak
+            // pernah tampil (bug V22: baris 'd' tidak punya 'nama').
+            'nama': entriKastamer.key,
             'tanggal': entriTanggal.key,
             'total': totalTanggal,
+            // V23: hitungan folder untuk widget (tanggal = jumlah PO).
+            'jumlahPo': entriTanggal.value.length,
           });
           for (final po in entriTanggal.value) {
             final total = ((po['total'] as num?)?.toDouble() ?? 0);
@@ -6713,9 +6727,16 @@ class PoHomescreenSync {
               // Daun PO tampilkan label grupnya, jadi PO tanpa nama di widget
               // tampil 'kastamer', bukan 'Tanpa Nama'.
               'pelanggan': entriKastamer.key,
+              // V23: 'tanggal' WAJIB — Provider menyaring daun PO pakai
+              // kunci "d:<kastamer>|<tanggal>". Tanpa ini, PO tidak
+              // pernah tampil (bug V22: baris 'p' tidak punya 'tanggal').
+              'tanggal': entriTanggal.key,
               'total': total,
               'jumlahItem': (po['items'] as List?)?.length ?? 0,
-              'dicek': po['dicek'] == true,
+              // V23: dicek bisa bool (baru) atau 0/1 (dari DB).
+              // '== true' saja bikin ikon cek selalu mati sesudah
+              // muat ulang, karena DB menyimpan dicek sebagai 1.
+              'dicek': po['dicek'] == true || po['dicek'] == 1,
             });
           }
         }
