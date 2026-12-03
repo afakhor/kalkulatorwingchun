@@ -390,6 +390,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // M+ keypad untuk REVISI baris itu, bukan nambah baris baru.
   int _poBarisDiedit = -1;
   bool _sedangAkhiriPO = false; // Guard: = penutup PO jangan jalan 2x.
+  // V19: M+ pernah ditekan untuk PO aktif (keypad, kartu baris, atau RIW).
+  // Beda dengan _habisMPlus yang mati kalau kepencet angka/operator:
+  // flag ini HANYA mati saat PO tersimpan / pindah PO / PO baru. Dipakai
+  // fallback = di _inputSamaDengan supaya LS -> M+ -> (kepencet angka) -> =
+  // tetap menutup PO tanpa tap ikon save.
   double memori = 0;
 
   double? _hargaAcuanVarian;
@@ -952,14 +957,21 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             final acuanNow = double.tryParse(
                     cHarga.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
                 0;
-            final pecah2 = _pecahOtomatis(acuanNow);
             final acuanLS = _acuanDariLS['$tag-$index'];
+            // V20: baris tanpa acuan LS (tambahbarang biasa / PO tersimpan)
+            // HARUS tampil [Harga] = harga input persis, [Angka Satuan] = 1.
+            // Dulu default pakai _pecahOtomatis: 5000 dibelah jadi 2500 x 2,
+            // 20000 jadi 10000 x 2 — [Harga] tampil SEPARUH harga input,
+            // lalu kalau user "betulkan" jadi 5000, acuannya jadi 5000 x 2
+            // = 10000 (berubah sendiri tiap commit). _pecahOtomatis tidak
+            // lagi dipakai untuk default baris; hanya baris LS varian yang
+            // punya pecah (ps, pu) dari _acuanDariLS.
             final satuanDef = acuanLS != null
                 ? (acuanLS['hargaSatuan'] as double)
-                : pecah2['dasar']!;
+                : acuanNow;
             final bagiDef2 = acuanLS != null
                 ? (acuanLS['angkaSatuan'] as double)
-                : pecah2['bagi']!;
+                : 1;
             final keyOp = '$tag-$index-op';
             _opPecah.putIfAbsent(
                 keyOp, () => acuanLS != null ? (acuanLS['op']?.toString() ?? 'x') : 'x');
@@ -1056,8 +1068,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                     // [Harga] x [Qty] [Satuan] [chain...] [+] [M+].
                     // Tanpa angka:true supaya bisa huruf (kilo, sak)
                     // maupun angka, dan bisa diedit lewat keyboard bawah.
+                    // V18 (FIX SATUAN "nit"): lebar 72dp terlalu sempit
+                    // untuk font matrixdot — teks "unit" tidak muat, field
+                    // ter-scroll ke kursor, huruf "u" terpotong sehingga
+                    // kelihatan "nit". Dilebarkan ke 96dp supaya "unit",
+                    // "kilo", "sak" tampil penuh.
                     SizedBox(
-                      width: 72,
+                      width: 96,
                       child: _fieldBorderAtas(
                         label: 'Satuan',
                         controller: cSatuan,
@@ -1489,7 +1506,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _stepCtrls['$i-satuan'] =
           TextEditingController(text: '${st['satuan'] ?? ''}');
       _stepCtrls['$i-qty'] =
-          TextEditingController(text: '${((st['qty'] as num?)?.toDouble() ?? 0)}');
+          TextEditingController(
+              text: formatHasil((st['qty'] as num?)?.toDouble() ?? 0));
       _stepCtrls['$i-step'] =
           TextEditingController(text: '${st['rumus'] ?? st['item'] ?? ''}');
       _tipeHargaStep[i] = '${st['tipeHarga'] ?? 'SATUAN'}';
@@ -1529,7 +1547,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       final angkaJ = double.tryParse((_chainCtrls['step-$i-chain-$j']?.text ?? '')
               .replaceAll(RegExp(r'[^0-9.]'), '')) ??
           0;
-      chainBaru.add({'ops': opsJ, 'angka': angkaJ});
+      // V20: bawa flag 'user' supaya chain [+] CEK tidak kena dedup saat
+      // step masuk PO (_bacaBarisPO hanya dedup chain non-user).
+      chainBaru.add({
+        'ops': opsJ,
+        'angka': angkaJ,
+        'user': (chainLama[j] as Map)['user'] == true,
+      });
     }
     final jumlah = _hitungChain(harga, qty, chainBaru);
     final tipe = _tipeHargaStep[i] ?? 'SATUAN';
@@ -1600,6 +1624,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       final chainHitung = <Map<String, dynamic>>[];
       final chainRow = _poChain[i] ?? [];
       for (var j = 0; j < chainRow.length; j++) {
+        // V20: bawa flag 'user' — chain dari tombol [+] user tidak boleh
+        // kena dedup di bawah. Tanpa flag ini, chain 'x Qty' / 'x pu' yang
+        // diketik user ikut dibuang kalau angkanya sama dengan Qty / pu.
         chainHitung.add({
           'ops': (chainRow[j] as Map)['ops']?.toString() ?? 'x',
           'angka': double.tryParse(
@@ -1607,6 +1634,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       .replaceAll(RegExp(r'[^0-9.]'), '')) ??
               ((chainRow[j] as Map)['angka'] as num?)?.toDouble() ??
               0,
+          'user': (chainRow[j] as Map)['user'] == true,
         });
       }
       // FIX 772JT: buang SATU chain duplikat per baris — bukan semua chain.
@@ -1622,6 +1650,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       for (final pr in chainHitung) {
         final opsPr = pr['ops']?.toString() ?? 'x';
         final angkaPr = (pr['angka'] as num?)?.toDouble() ?? 0;
+        // V20: chain yang ditambah user lewat [+] TIDAK pernah didedup,
+        // berapa pun angkanya. Dedup hanya untuk chain otomatis/salinan
+        // (misal dari step) yang duplikat Qty / Angka Satuan.
+        final isUser = pr['user'] == true;
+        if (isUser) {
+          chainBersih.add(pr);
+          continue;
+        }
         if (!buangQty && opsPr == 'x' && qty > 0 && angkaPr == qty) {
           buangQty = true;
           continue;
@@ -1644,6 +1680,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         'step': step,
         'jumlah': _hitungChain(harga, qty, chainBersih),
         'tipeHarga': _tipeHargaPO[i] ?? 'SATUAN',
+        // V20: chain ikut dikembalikan supaya _simpanPO bisa menyimpan
+        // chain per baris dan _poKeIndex/_muatPO bisa memulihkannya.
+        'chain': chainBersih,
       });
     }
     return list;
@@ -1657,6 +1696,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poChain.clear();
       _tipeHargaPO.clear();
       _disposeMapCtrls(_poCtrls);
+      _habisMPlus = false;
+      _poPernahMPlus = false;
       return;
     }
     for (final m in items) {
@@ -1682,7 +1723,34 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
   }
 
-  void _commitSemuaBarisPO() => _tulisUlangPO(_bacaBarisPO());
+  void _commitSemuaBarisPO() {
+    _tulisUlangPO(_bacaBarisPO());
+    // V19: tulis balik hasil parse ke kotak ANGKA — "2500000(" tampil lagi
+    // jadi "2500000", "61.0" jadi "61". Kotak selalu menunjukkan angka yang
+    // dipakai hitung, bukan sisa ketikan mentah. Dibaca dari poProvider
+    // (bukan data mentah) supaya index tidak geser kalau ada baris kosong
+    // yang dibuang _tulisUlangPO. Nama/Satuan (teks) SENGAJA tidak
+    // disentuh supaya ketikan user tidak tertimpa.
+    final items = ref.read(poProvider).items;
+    for (var i = 0; i < items.length; i++) {
+      final it = items[i];
+      // _poCtrls['$i-harga'] = Harga Acuan tersembunyi (bukan kotak tampil).
+      _poCtrls['$i-harga']?.text = '${(it.hargaSatuan as num).round()}';
+      _poCtrls['$i-qty']?.text = formatHasil((it.qty as num).toDouble());
+    }
+    // Kotak TAMPIL [Harga] + [Angka Satuan] (pecah) + [Step] chain: buang
+    // karakter selain digit/titik supaya simbol keyboard tidak tertinggal.
+    for (final k in _pecahCtrls.keys.where((k) => k.startsWith('po-'))) {
+      final bersih =
+          _pecahCtrls[k]!.text.replaceAll(RegExp(r'[^0-9.]'), '');
+      if (bersih != _pecahCtrls[k]!.text) _pecahCtrls[k]!.text = bersih;
+    }
+    for (final k in _chainCtrls.keys.where((k) => k.startsWith('po-'))) {
+      final bersih =
+          _chainCtrls[k]!.text.replaceAll(RegExp(r'[^0-9.]'), '');
+      if (bersih != _chainCtrls[k]!.text) _chainCtrls[k]!.text = bersih;
+    }
+  }
 
   void _riwKePOLangsung(int index, {bool bukaPO = true}) {
     if (index < 0 || index >= steps.length) return;
@@ -1731,7 +1799,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         for (var j = 0; j < chainStep.length; j++) {
           final m = chainStep[j] as Map;
           final angka = (m['angka'] as num?)?.toDouble() ?? 0;
-          salinan.add({'ops': '${m['ops'] ?? 'x'}', 'angka': angka});
+          // V20: bawa flag 'user' dari chain step supaya tidak kena dedup.
+          salinan.add({
+            'ops': '${m['ops'] ?? 'x'}',
+            'angka': angka,
+            'user': m['user'] == true,
+          });
           _chainCtrls['po-$idxBaru-chain-$j']?.dispose();
           _chainCtrls['po-$idxBaru-chain-$j'] =
               TextEditingController(text: '$angka');
@@ -1802,6 +1875,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poRevisi = false;
       _tambahKePoRevisi = false;
       _tambahKePoIndex = -1;
+      _habisMPlus = false;
+      _poPernahMPlus = false;
       _poDicek = false;
       _poTerpilih = {};
       var maxNomor = 0;
@@ -1833,6 +1908,31 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
   }
 
+  // V20: kembalikan chain PO yang tersimpan (dari _bacaBarisPO ->
+  // _simpanPO). Dulu _poKeIndex/_muatPO hanya _bersihkanChainPO() tanpa
+  // memulihkan, jadi chainstep hilang tiap ganti/buka PO. PO lama dari DB
+  // yang belum punya 'chain' -> [] (tetap hilang, tidak error).
+  void _pulihkanChainPO(List<Map<String, dynamic>> items) {
+    for (var i = 0; i < items.length; i++) {
+      final ch = (items[i]['chain'] as List?) ?? [];
+      if (ch.isEmpty) continue;
+      final salinan = <Map<String, dynamic>>[];
+      for (var j = 0; j < ch.length; j++) {
+        final m = ch[j] as Map;
+        final angka = (m['angka'] as num?)?.toDouble() ?? 0;
+        salinan.add({
+          'ops': '${m['ops'] ?? 'x'}',
+          'angka': angka,
+          'user': m['user'] == true,
+        });
+        _chainCtrls['po-$i-chain-$j']?.dispose();
+        _chainCtrls['po-$i-chain-$j'] =
+            TextEditingController(text: '$angka');
+      }
+      _poChain[i] = salinan;
+    }
+  }
+
   void _poKeIndex(int idx) {
     if (idx < 0 || idx >= _poTersimpan.length) return;
     final po = _poTersimpan[idx];
@@ -1844,10 +1944,18 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
               'qty': (e['qty'] as num?)?.toDouble() ?? 0,
               'step': e['step'] ?? '',
               'jumlah': (e['jumlah'] as num?)?.toDouble() ?? 0,
+              'chain': (e['chain'] as List?) ?? [],
             })
         .toList();
+    // V20: bersihkan state pecah PO lama — tanpa ini, [Harga]/[Angka
+    // Satuan] PO sebelumnya nempel ke PO yang baru dibuka (putIfAbsent
+    // mempertahankan controller lama). Sesudah dibersihkan, baris baru
+    // dibuat dari default V20: [Harga] = harga tersimpan, Angka Satuan = 1.
+    _bersihkanSemuaStatePecah('po');
     _tulisUlangPO(items);
     _bersihkanChainPO();
+    // V20: kembalikan chain yang tersimpan per baris.
+    _pulihkanChainPO(items);
     _disposeMapCtrls(_poCtrls);
     for (var i = 0; i < items.length; i++) {
       _poCtrls['$i-nama'] = TextEditingController(text: '${items[i]['nama']}');
@@ -1867,6 +1975,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poRevisi = true;
       _tambahKePoRevisi = false;
       _tambahKePoIndex = -1;
+      _habisMPlus = false;
+      _poPernahMPlus = false;
       // FIX V10: centang hijau = status PO yang DIPILIH. Sebelumnya
       // _poDicek tidak dimuat di sini, jadi badge 'Sudah dicek' dan
       // ikon centang tidak pernah mengikuti PO yang dipilih pagination.
@@ -1876,20 +1986,27 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     });
   }
 
-  // ATURAN PO BARU (V9) — ikon save hijau HANYA untuk UPDATE PO yang
-  // sedang diedit (revisi). PO baru TIDAK lewat sini: PO baru tersimpan
-  // otomatis saat tekan = sesudah M+. Kalau dipencet saat bukan revisi,
-  // jangan simpan duplikat — kasih tahu saja cara yang benar.
+  // V19 — ikon save hijau sekarang MENYIMPAN PO baru juga (bukan cuma
+  // update revisi). Tap ganda aman: _simpanPO sudah dedupe pakai nomorInt,
+  // jadi tap save 2x / save lalu = tidak bikin 2 chip nomor sama.
+  // Cara utama tetap: LS -> M+ iterasi -> = (otomatis, tanpa tap save).
   Future<void> _simpanCepatDariNomorPO() async {
-    if (!_poRevisi) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('PO baru tersimpan otomatis saat tekan = sesudah M+. Ikon ini hanya untuk update PO yang sedang diedit.'),
-        ),
-      );
-      return;
-    }
     await _simpanPO();
+  }
+
+  // V19: cari index PO yang mau di-update saat revisi. _poTerbukaIndex bisa
+  // bergeser kalau ada PO yang dihapus -> verifikasi nomorInt-nya; kalau
+  // tidak cocok, cari pakai nomorInt. Tanpa ini, update bisa kena PO lain
+  // dan nomor yang sama tersimpan 2x (2 chip nomor sama).
+  int _idxPoRevisi() {
+    var idx = (_poTerbukaIndex >= 0 && _poTerbukaIndex < _poTersimpan.length)
+        ? _poTerbukaIndex
+        : -1;
+    if (idx >= 0 && _poTersimpan[idx]['nomorInt'] != _poNomor) idx = -1;
+    if (idx < 0) {
+      idx = _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor);
+    }
+    return idx;
   }
 
   Future<void> _simpanPO() async {
@@ -1900,6 +2017,16 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       messenger.showSnackBar(
           const SnackBar(content: Text('PO kosong, isi dulu 1 baris.')));
       return;
+    }
+    // V19 DEDUPE: nomor ini sudah ada di arsip (tap save 2x / = 2x /
+    // _poNomor basi) -> anggap revisi, UPDATE entri itu, jangan tambah duplikat.
+    if (!_poRevisi) {
+      final idxAda =
+          _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor);
+      if (idxAda >= 0) {
+        _poRevisi = true;
+        _poTerbukaIndex = idxAda;
+      }
     }
     final pelanggan =
         _pelangganC.text.trim().isEmpty ? 'Tanpa Nama' : _pelangganC.text.trim();
@@ -1921,11 +2048,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
               'qty': m['qty'],
               'jumlah': m['jumlah'],
               'satuan': m['satuan'] ?? '',
+              // V20: chain ikut ke DB (kalau layer DB menyimpan items
+              // sebagai JSON, chain selamat dari restart; kalau tidak,
+              // kunci ekstra ini diabaikan — tidak merusak apa-apa).
+              'chain': m['chain'] ?? [],
             })
         .toList();
     int? dbId;
     if (_poRevisi) {
-      final idx = (_poTerbukaIndex >= 0 && _poTerbukaIndex < _poTersimpan.length) ? _poTerbukaIndex : _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor); // FIX TIMPA: cari pakai _poTerbukaIndex, bukan nomorInt
+      final idx = _idxPoRevisi(); // V19: terverifikasi nomorInt
       dbId = idx >= 0 ? _poTersimpan[idx]['dbId'] as int? : null;
       if (dbId != null) {
         try {
@@ -1967,7 +2098,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       if (_poRevisi) {
-        final idx = (_poTerbukaIndex >= 0 && _poTerbukaIndex < _poTersimpan.length) ? _poTerbukaIndex : _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor); // FIX TIMPA
+        final idx = _idxPoRevisi(); // V19: terverifikasi nomorInt
         final tanggalLama = idx >= 0
             ? '${_poTersimpan[idx]['tanggal'] ?? tanggalSimpan}'
             : tanggalSimpan;
@@ -2009,6 +2140,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poRevisi = false;
       _tambahKePoRevisi = false;
       _tambahKePoIndex = -1;
+      _habisMPlus = false;
+      _poPernahMPlus = false;
       _poBarisDiedit = -1;
       _sembunyiSaranPelanggan = false;
       _resetKeyboard();
@@ -2023,8 +2156,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
     setState(() {
+      // V20: bersihkan state pecah PO lama (lihat _poKeIndex).
+      _bersihkanSemuaStatePecah('po');
       _tulisUlangPO(items);
       _bersihkanChainPO();
+      // V20: kembalikan chain yang tersimpan per baris.
+      _pulihkanChainPO(items);
       _disposeMapCtrls(_poCtrls);
       _tipeHargaPO = {};
       for (var i = 0; i < items.length; i++) {
@@ -2047,6 +2184,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poRevisi = true;
       _tambahKePoRevisi = false;
       _tambahKePoIndex = -1;
+      _habisMPlus = false;
+      _poPernahMPlus = false;
       _poTerpilih = {};
       _tombolKuningAktif = '';
       poTerbuka = true;
@@ -2058,6 +2197,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     _commitBarisStep(i);
     _riwKePOLangsung(i, bukaPO: false);
     _habisMPlus = true;
+    _poPernahMPlus = true;
   }
 
   Widget _panelCek() {
@@ -2109,7 +2249,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   _commitBarisStep(i);
                   setState(() {
                     (steps[i]['chain'] as List)
-                        .add({'ops': 'x', 'angka': 0.0});
+                        .add({'ops': 'x', 'angka': 0.0, 'user': true});
                   });
                 },
                 onChainOps: (j) {
@@ -2634,7 +2774,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   _commitBarisStep(i);
                   setState(() {
                     (steps[i]['chain'] as List)
-                        .add({'ops': 'x', 'angka': 0.0});
+                        .add({'ops': 'x', 'angka': 0.0, 'user': true});
                   });
                 },
                 onChainOps: (j) {
@@ -3186,9 +3326,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       for (var i = 0; i < n; i++) {
         final it = po.items[i];
         _poCtrls['$i-nama'] = TextEditingController(text: it.namaBarang);
-        _poCtrls['$i-harga'] = TextEditingController(text: '${it.hargaSatuan}');
+        _poCtrls['$i-harga'] =
+            TextEditingController(text: '${(it.hargaSatuan as num).round()}');
         _poCtrls['$i-satuan'] = TextEditingController(text: it.satuan);
-        _poCtrls['$i-qty'] = TextEditingController(text: '${it.qty}');
+        _poCtrls['$i-qty'] =
+            TextEditingController(text: formatHasil((it.qty as num).toDouble()));
         _poCtrls['$i-step'] = TextEditingController(
             text:
                 '${it.namaBarang} : ${it.qty} x ${formatRupiah(it.hargaSatuan)} = ${formatRupiah(it.qty * it.hargaSatuan)}');
@@ -3333,6 +3475,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             ),
           ],
         ]),
+        // V19: petunjuk cara simpan tanpa tap ikon save.
+        const Text(
+          'M+ tiap baris, akhiri dengan = — PO tersimpan otomatis, tanpa tap simpan.',
+          style: TextStyle(
+              fontSize: 11, color: Colors.teal, fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 6),
         Row(children: [
           Expanded(
@@ -3538,7 +3686,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                         setState(() {
                           _poChain
                               .putIfAbsent(i, () => <Map<String, dynamic>>[])
-                              .add({'ops': 'x', 'angka': 0.0});
+                              .add({'ops': 'x', 'angka': 0.0, 'user': true});
                         });
                       },
                       onChainOps: (j) {
@@ -3576,6 +3724,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       onMPlus: () {
                         _poBarisDiedit = -1;
                         _commitSemuaBarisPO();
+                        // V19: M+ kartu = revisi baris; = berikutnya tutup PO.
+                        _habisMPlus = true;
+                        _poPernahMPlus = true;
                         setState(() {});
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -3730,9 +3881,26 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     });
   }
 
+  // V19: kotak angka PO/CEK (Harga, Qty, Angka Satuan, chain) hanya
+  // terima digit + titik. Tanpa ini, simbol keyboard ('(', ')', '[', ...)
+  // bisa nyangkut di Harga jadi "2500000(" dan tampil salah.
+  // Tag kotak angka: 'po-0-satuanHarga-harga' (Harga tampil), 'po-0-unit-unit'
+  // (Angka Satuan), 'po-0-qty', 'po-0-chain-0', dan yang awalan 'step-'.
+  // Satuan ('po-0-satuan') SENGAJA tidak diblokir: isinya huruf (kg/sak).
+  bool _tagAngkaPO(String tag) {
+    if (!tag.startsWith('po-') && !tag.startsWith('step-')) return false;
+    if (tag.endsWith('-harga') ||
+        tag.endsWith('-qty') ||
+        tag.endsWith('-satuanHarga') ||
+        tag.endsWith('-unit')) return true;
+    return tag.contains('-chain-');
+  }
+
   void _ketikKeyboard(String s) {
     final c = _ctrlKeyboard;
     if (c == null) return;
+    if (_tagAngkaPO(_tagKeyboardAktif ?? '') &&
+        !RegExp(r'^[0-9.]$').hasMatch(s)) return;
     final sel = c.selection;
     final text = c.text;
     final start = sel.isValid ? sel.start : text.length;
@@ -4789,6 +4957,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       a = cur;
       b = lastAngka2;
       o = lastOp;
+    } else if (_poPernahMPlus &&
+        ref.read(poProvider).items.isNotEmpty) {
+      // V19: = yang tidak akan menghitung apa-apa (tidak ada op gantung,
+      // tidak ada lastOp) TAPI ada baris PO yang sudah di-M+ -> tutup PO.
+      // Menyelamatkan alur LS -> M+ -> (kepencet angka dulu) -> = : PO
+      // tetap tersimpan 1x tanpa harus tap ikon save.
+      _akhiriSatuPO();
+      return;
     } else {
       return;
     }
@@ -4848,6 +5024,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   Future<void> _akhiriSatuPO() async {
     if (_sedangAkhiriPO) return;
     _sedangAkhiriPO = true;
+    _habisMPlus = false;
+    _poPernahMPlus = false;
     try {
       // V16: kalau = ini menutup rangkaian yang diawali tap + besar,
       // kembalikan status PO ke yang dipotret saat + ditekan, supaya
@@ -5223,6 +5401,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           final idxRevisi = _poBarisDiedit;
           _poBarisDiedit = -1;
           _habisMPlus = true; // = berikutnya menutup PO ini.
+          _poPernahMPlus = true;
+          // V19: state hitung lama dibersihkan supaya = sesudah M+ tidak
+          // mengulang lastOp basi (misal M+ lalu kepencet angka lalu =).
+          lastOp = '';
+          lastAngka2 = 0;
+          opPending = '';
+          op = '';
+          akumulator = 0;
           _tombolKuningAktif = 'PO'; // Balik lagi ke edit PO.
           poTerbuka = true;
           layar = '0';
@@ -5314,6 +5500,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         }
         _hargaLayarDiubah = false;
         _habisMPlus = true;
+        _poPernahMPlus = true;
+        // V19: state hitung lama dibersihkan (lihat M+ revisi di atas).
+        lastOp = '';
+        lastAngka2 = 0;
+        opPending = '';
+        op = '';
+        akumulator = 0;
         layar = '0';
         entryBaru = true;
         adaQtyHitung = false;
