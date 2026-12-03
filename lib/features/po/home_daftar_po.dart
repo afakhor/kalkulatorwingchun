@@ -3901,18 +3901,26 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // Satuan ('po-0-satuan') SENGAJA tidak diblokir: isinya huruf (kg/sak).
   bool _tagAngkaPO(String tag) {
     if (!tag.startsWith('po-') && !tag.startsWith('step-')) return false;
+    // V20 FIX CI: if dibungkus kurawal (lint
+    // curly_braces_in_flow_control_structures) — logika sama.
     if (tag.endsWith('-harga') ||
         tag.endsWith('-qty') ||
         tag.endsWith('-satuanHarga') ||
-        tag.endsWith('-unit')) return true;
+        tag.endsWith('-unit')) {
+      return true;
+    }
     return tag.contains('-chain-');
   }
 
   void _ketikKeyboard(String s) {
     final c = _ctrlKeyboard;
     if (c == null) return;
+    // V20 FIX CI: if dibungkus kurawal (lint
+    // curly_braces_in_flow_control_structures) — logika sama.
     if (_tagAngkaPO(_tagKeyboardAktif ?? '') &&
-        !RegExp(r'^[0-9.]$').hasMatch(s)) return;
+        !RegExp(r'^[0-9.]$').hasMatch(s)) {
+      return;
+    }
     final sel = c.selection;
     final text = c.text;
     final start = sel.isValid ? sel.start : text.length;
