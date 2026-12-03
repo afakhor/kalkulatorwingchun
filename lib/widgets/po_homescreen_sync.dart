@@ -13,20 +13,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///    Sisi Kotlin membaca file + key yang sama persis.
 /// 3. Flutter memanggil MethodChannel 'po_widget' -> 'update' supaya provider
 ///    langsung refresh, tanpa menunggu updatePeriodMillis 30 menit.
-/// 4. Saat 1 IKON di-tap di widget, MainActivity V2 menulis DUA key:
-///      'po_widget_buka_dbid'   -> dbId PO itu
-///      'po_widget_aksi_dibuka' -> 'edit' / 'preview' / 'pdf' /
-///                                  'hapus' / 'cek'
-///    Home membacanya lewat ambilPoDibuka() + ambilAksiDibuka() di
-///    _cekPoDariWidget(), lalu _aksiPo menjalankan aksi yang tepat.
-///    Kedua key dihapus sesudah dibaca sekali.
+/// 4. Saat PO di-tap di widget, MainActivity menulis dbId PO itu ke key
+///    'po_widget_buka_dbid'. [ambilPoDibuka] membacanya sekali lalu menghapus,
+///    supaya tidak terbuka berulang-ulang tiap aplikasi dibuka.
 class PoHomescreenSync {
   static const _channel = MethodChannel('po_widget');
   static const _keyData = 'po_widget_data';
   static const _keyBuka = 'po_widget_buka_dbid';
-  // V3: key aksi yang dibaca _cekPoDariWidget di home (V14) lewat
-  // ambilAksiDibuka(). MainActivity V2 menulis key ini + key dbId.
-  static const _keyAksi = 'po_widget_aksi_dibuka';
 
   /// Kirim snapshot [_poTersimpan] ke homescreen widget.
   /// Panggil setiap kali arsip berubah: sesudah _muatDariDB, sesudah simpan PO,
@@ -77,6 +70,11 @@ class PoHomescreenSync {
               (a, po) => a + ((po['total'] as num?)?.toDouble() ?? 0));
           rows.add({
             't': 'd', // subheader tanggal
+            // V2 (FIX FOLDER HILANG): baris tanggal WAJIB bawa 'nama'
+            // (kunci kastamer). Sebelumnya tidak ada -> Provider
+            // mengecek buka.contains("k:<nama>") dengan nama "" ->
+            // tidak pernah cocok -> folder tanggal TIDAK PERNAH tampil.
+            'nama': entriKastamer.key,
             'tanggal': entriTanggal.key,
             'total': totalTanggal,
           });
@@ -85,16 +83,20 @@ class PoHomescreenSync {
             totalSemua += total;
             jumlahPo++;
             rows.add({
-              't': 'p', // daun PO, bisa di-tap per ikon
-              'dbId': po['dbId'] ?? po['id'],
+              't': 'p', // daun PO, bisa di-tap
+              'dbId': po['dbId'],
+              // V2 (FIX FOLDER HILANG): baris PO WAJIB bawa 'tanggal'.
+              // Sebelumnya tidak ada -> Provider mengecek
+              // buka.contains("d:<pelanggan>|<tanggal>") dengan tanggal ""
+              // -> tidak pernah cocok -> daun PO TIDAK PERNAH tampil.
+              'tanggal': entriTanggal.key,
               'nomor': '${po['nomor'] ?? ''}',
               // Daun PO tampilkan label grupnya, jadi PO tanpa nama di widget
               // tampil 'kastamer', bukan 'Tanpa Nama'.
               'pelanggan': entriKastamer.key,
               'total': total,
               'jumlahItem': (po['items'] as List?)?.length ?? 0,
-              // dicek bisa bool (baru) atau 0/1 (dari DB) — Kotlin baca keduanya.
-              'dicek': po['dicek'] == true || po['dicek'] == 1,
+              'dicek': po['dicek'] == true,
             });
           }
         }
@@ -121,7 +123,6 @@ class PoHomescreenSync {
   }
 
   /// Baca dbId PO yang di-tap di homescreen widget, sekali saja.
-  /// Dipakai jalur EDIT (kompatibel dengan kode lama).
   /// Dipanggil sekali sesudah _muatDariDB di initState.
   /// Kembalikan null kalau tidak ada tap dari widget.
   static Future<int?> ambilPoDibuka() async {
@@ -131,19 +132,5 @@ class PoHomescreenSync {
       await prefs.remove(_keyBuka);
     }
     return dbId;
-  }
-
-  /// Baca aksi widget yang tertunda: 'edit' / 'preview' / 'pdf' /
-  /// 'hapus' / 'cek' — ditulis MainActivity V2 ke key _keyAksi.
-  /// Dipanggil _cekPoDariWidget() sesudah ambilPoDibuka().
-  /// Key LANGSUNG dihapus sesudah dibaca, supaya aksi tidak keulang
-  /// tiap aplikasi balik ke depan. Kembalikan null kalau tidak ada aksi.
-  static Future<String?> ambilAksiDibuka() async {
-    final prefs = await SharedPreferences.getInstance();
-    final aksi = prefs.getString(_keyAksi);
-    if (aksi != null) {
-      await prefs.remove(_keyAksi);
-    }
-    return aksi;
   }
 }
