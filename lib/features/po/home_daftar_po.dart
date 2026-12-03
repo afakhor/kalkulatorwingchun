@@ -208,6 +208,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed && mounted) {
       _cekPoDariWidget();
     }
+    // FIX REVIEW V26 (3): flush draf saat app mau pergi ke belakang.
+    // Dulu save debounce 500 ms dibatalkan di dispose tanpa flush,
+    // jadi edit terakhir hilang kalau app dibunuh.
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.inactive) &&
+        mounted) {
+      _simpanSemuaKeDB();
+    }
   }
 
   // FIX ANALYZE: setState ini override bawaan State — anotasi @override
@@ -233,16 +241,29 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       await _db.simpanBarang(daftarBarang);
       await _db.simpanStepDraf(steps);
       final poItems = ref.read(poProvider).items;
+      // FIX REVIEW V26 (1.2): jumlah draf diambil dari _bacaBarisPO()
+      // (sudah kena chain: POT, +, -), bukan qty x harga mentah.
+      // Chain + dbIdRevisi ikut disimpan supaya restart tidak membuang
+      // chain dan tidak mengubah draf revisi jadi PO baru.
+      final bacaPO = _bacaBarisPO();
       final poDraf = <Map<String, dynamic>>[];
       for (var i = 0; i < poItems.length; i++) {
         final it = poItems[i];
+        final jumlahBaris = i < bacaPO.length
+            ? (bacaPO[i]['jumlah'] as num?)?.toDouble() ??
+                it.qty * it.hargaSatuan
+            : it.qty * it.hargaSatuan;
         poDraf.add({
           'nama': it.namaBarang,
           'harga': it.hargaSatuan,
           'qty': it.qty,
-          'jumlah': it.qty * it.hargaSatuan,
+          'jumlah': jumlahBaris,
           'satuan': _poCtrls['$i-satuan']?.text.trim() ?? it.satuan,
           'step': _poCtrls['$i-step']?.text.trim() ?? '',
+          'chain': i < bacaPO.length
+              ? (bacaPO[i]['chain'] as List?) ?? []
+              : <Map<String, dynamic>>[],
+          'dbIdRevisi': _dbIdRevisiAktif(),
         });
       }
       await _db.simpanPoDraf(poDraf);
@@ -299,6 +320,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       'step': e['rumus'] ?? '',
                       'jumlah': e['jumlah'],
                       'tipeHarga': 'SATUAN',
+                      // FIX REVIEW V26 (1.2): chain ikut dimuat. Dulu
+                      // chain dibuang di sini -> sesudah restart total
+                      // PO hitung ulang tanpa POT / chain lain.
+                      'chain': e['chain'] ?? <Map<String, dynamic>>[],
                     })
                 .toList(),
             'total': p['total'],
@@ -319,6 +344,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                     'satuan': e['satuan'] ?? '',
                     'step': e['step'] ?? '',
                     'jumlah': e['jumlah'],
+                    // FIX REVIEW V26 (1.2): chain draf ikut dibawa.
+                    'chain': e['chain'] ?? <Map<String, dynamic>>[],
+                    'dbIdRevisi': e['dbIdRevisi'],
                   })
               .toList());
           _disposeMapCtrls(_poCtrls);
@@ -333,6 +361,27 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           }
         }
       });
+      // FIX REVIEW V26 (1.2 + 1.8): pulihkan chain draf ke _poChain dan
+      // pulihkan tautan revisi (draf revisi tidak lagi jadi PO baru
+      // duplikat sesudah restart).
+      if (poDraf.isNotEmpty) {
+        _pulihkanChainPO(
+            poDraf.map((e) => {'chain': e['chain'] ?? []}).toList());
+        final dbIdDraf = poDraf[0]['dbIdRevisi'] as int?;
+        if (dbIdDraf != null) {
+          final idxDraf =
+              _poTersimpan.indexWhere((pp) => pp['dbId'] == dbIdDraf);
+          if (idxDraf >= 0) {
+            setState(() {
+              _poRevisi = true;
+              _poTerbukaIndex = idxDraf;
+              _poNomor =
+                  (_poTersimpan[idxDraf]['nomorInt'] as num?)?.toInt() ??
+                      _poNomor;
+            });
+          }
+        }
+      }
       await PoHomescreenSync.simpan(_poTersimpan);
       // Dengarkan ketukan ikon widget saat aplikasi SUDAH jalan (warm start).
       // Tanpa ini, tap ikon cuma membawa aplikasi ke depan, aksi edit /
@@ -565,6 +614,24 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         }
       }
     }
+    // FIX REVIEW V26 (2.7): baris yang HANYA punya chain (tanpa pecah)
+    // dulu tidak masuk daftar geser -> teks chain-nya basi sesudah
+    // hapus baris di atasnya. Sekarang chain ikut dikumpulkan.
+    for (final k in _chainCtrls.keys) {
+      if (k.startsWith('$tag-')) {
+        final parts = k.split('-');
+        if (parts.length >= 3) {
+          final idx = int.tryParse(parts[1]);
+          if (idx != null && idx > deletedIndex) idxLamaList.add(idx);
+        }
+      }
+    }
+    for (final k in _poChain.keys) {
+      if (tag == 'po' && k > deletedIndex) idxLamaList.add(k);
+    }
+    for (final k in _tipeHargaPO.keys) {
+      if (tag == 'po' && k > deletedIndex) idxLamaList.add(k);
+    }
 
     final sortedIdx = idxLamaList.toList()..sort();
     for (final oldIdx in sortedIdx) {
@@ -585,6 +652,16 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       }
       if (_acuanDariLS.containsKey('$tag-$oldIdx')) {
         _acuanDariLS['$tag-$newIdx'] = _acuanDariLS.remove('$tag-$oldIdx')!;
+      }
+      // FIX REVIEW V26 (2.7): _poChain dan _tipeHargaPO ikut geser,
+      // bukan cuma controller-nya.
+      if (tag == 'po') {
+        if (_poChain.containsKey(oldIdx)) {
+          _poChain[newIdx] = _poChain.remove(oldIdx)!;
+        }
+        if (_tipeHargaPO.containsKey(oldIdx)) {
+          _tipeHargaPO[newIdx] = _tipeHargaPO.remove(oldIdx)!;
+        }
       }
       final prefixOld = '$tag-$oldIdx-chain-';
       final keysOldChain =
@@ -1592,6 +1669,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         'ops': opsJ,
         'angka': angkaJ,
         'user': (chainLama[j] as Map)['user'] == true,
+        // FIX REVIEW V26 (2.3): provenance tidak boleh hilang saat
+        // commit baris step.
+        'source': (chainLama[j] as Map)['source']?.toString() ?? '',
       });
     }
     final jumlah = _hitungChain(harga, qty, chainBaru);
@@ -1686,6 +1766,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
               ((chainRow[j] as Map)['angka'] as num?)?.toDouble() ??
               0,
           'user': (chainRow[j] as Map)['user'] == true,
+          // FIX REVIEW V26 (2.3): provenance chain. Dedup hanya boleh
+          // membuang chain yang MEMANG dibuat sebagai duplikat
+          // ('qtyDup' / 'pecahDup'), bukan sembarang chain yang
+          // angkanya kebetulan sama dengan qty / Angka Satuan.
+          'source': (chainRow[j] as Map)['source']?.toString() ?? '',
         });
       }
       // FIX 772JT: buang SATU chain duplikat per baris — bukan semua chain.
@@ -1706,6 +1791,36 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         // (misal dari step) yang duplikat Qty / Angka Satuan.
         final isUser = pr['user'] == true;
         if (isUser) {
+          chainBersih.add(pr);
+          continue;
+        }
+        // FIX REVIEW V26 (2.3): dedup berbasis provenance.
+        // 'qtyDup'/'pecahDup' -> buang kalau memang duplikat.
+        // 'step' -> JANGAN PERNAH didedup (step asli user).
+        // Kosong (chain lama sebelum V26) -> perilaku lama berbasis
+        // nilai, supaya arsip lama tidak berubah hasilnya.
+        final src = pr['source']?.toString() ?? '';
+        if (src == 'step') {
+          chainBersih.add(pr);
+          continue;
+        }
+        if (src == 'qtyDup') {
+          if (!buangQty && opsPr == 'x' && qty > 0 && angkaPr == qty) {
+            buangQty = true;
+            continue;
+          }
+          chainBersih.add(pr);
+          continue;
+        }
+        if (src == 'pecahDup') {
+          if (pecahAktif &&
+              !buangPecah &&
+              (opsPr == 'x' || opsPr == '÷') &&
+              puDedup > 0 &&
+              angkaPr == puDedup) {
+            buangPecah = true;
+            continue;
+          }
           chainBersih.add(pr);
           continue;
         }
@@ -1757,7 +1872,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       final harga = ((m['harga'] as num?)?.toDouble() ?? 0).round();
       final satuan = '${m['satuan'] ?? 'pcs'}'.trim();
       if (nama.isEmpty && qty == 0 && harga == 0) continue;
-      final parsed = parseInputCepat('${qty.round()} x $nama $harga');
+      // FIX REVIEW V26 (1.4): jangan bulatkan qty ke teks parser.
+      // Dulu qty 2.5 ditulis "3 x ..." -> jadi 3. Sekarang teks
+      // parser memakai qty apa adanya ("2.5 x ...").
+      // CATATAN: PoItem.qty di model masih int, jadi qty desimal
+      // tetap dibulatkan model di copyWith di bawah. Kalau mau qty
+      // desimal penuh (kg), ubah PoItem.qty jadi double di model.
+      final qtyTeks = qty % 1 == 0 ? '${qty.toInt()}' : '$qty';
+      final parsed = parseInputCepat('$qtyTeks x $nama $harga');
       if (parsed != null) {
         notif.tambahItem(parsed.copyWith(
           qty: qty.round() == qty ? qty.round() : parsed.qty,
@@ -1853,10 +1975,23 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           final m = chainStep[j] as Map;
           final angka = (m['angka'] as num?)?.toDouble() ?? 0;
           // V20: bawa flag 'user' dari chain step supaya tidak kena dedup.
+          // FIX REVIEW V26 (2.3): beri provenance saat menyalin. Chain
+          // 'x qty' dari step DITANDAI 'qtyDup' supaya dedup tahu ia
+          // duplikat; chain step lain ditandai 'step' supaya TIDAK
+          // pernah didedup hanya karena angkanya sama dengan qty.
+          final opsSalin = '${m['ops'] ?? 'x'}';
+          final sourceSalin = (opsSalin == 'x' && angka == qty)
+              ? 'qtyDup'
+              : ((opsSalin == 'x' || opsSalin == '÷') &&
+                      pecahUnitCek > 0 &&
+                      angka == pecahUnitCek)
+                  ? 'pecahDup'
+                  : 'step';
           salinan.add({
-            'ops': '${m['ops'] ?? 'x'}',
+            'ops': opsSalin,
             'angka': angka,
             'user': m['user'] == true,
+            'source': sourceSalin,
           });
           _chainCtrls['po-$idxBaru-chain-$j']?.dispose();
           _chainCtrls['po-$idxBaru-chain-$j'] =
@@ -1920,6 +2055,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // Fungsinya tambah barang di nomor PO yang aktif (buka LS),
   // BUKAN bikin PO baru. PO baru tetap lewat LS -> M+ -> =.
   void _siapkanPOBaru() {
+    _simpanEditRevisiKeArsipInMemory();
     setState(() {
       _tulisUlangPO([]);
       _bersihkanChainPO();
@@ -1978,6 +2114,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           'ops': '${m['ops'] ?? 'x'}',
           'angka': angka,
           'user': m['user'] == true,
+          // FIX REVIEW V26 (2.3): provenance ikut dipulihkan, kalau
+          // tidak dedup kehilangan jejaknya sesudah restart.
+          'source': m['source']?.toString() ?? '',
         });
         _chainCtrls['po-$i-chain-$j']?.dispose();
         _chainCtrls['po-$i-chain-$j'] =
@@ -1987,8 +2126,30 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
   }
 
+  // FIX REVIEW V26 (1.7): sebelum pindah, simpan dulu edit revisi
+  // yang belum masuk DB ke arsip in-memory. Dulu chevron / LS
+  // langsung menimpa PO yang terbuka dan edit itu hilang diam-diam.
+  void _simpanEditRevisiKeArsipInMemory() {
+    if (!_poRevisi) return;
+    if (_poTerbukaIndex < 0 ||
+        _poTerbukaIndex >= _poTersimpan.length) {
+      return;
+    }
+    _commitSemuaBarisPO();
+    final bacaLama = _bacaBarisPO();
+    if (bacaLama.isEmpty) return;
+    _poTersimpan[_poTerbukaIndex]['items'] = bacaLama;
+    _poTersimpan[_poTerbukaIndex]['pelanggan'] =
+        _pelangganC.text.trim();
+    _poTersimpan[_poTerbukaIndex]['nomorWA'] =
+        _nomorWAC.text.trim();
+    _poTersimpan[_poTerbukaIndex]['total'] = bacaLama.fold<double>(
+        0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
+  }
+
   void _poKeIndex(int idx) {
     if (idx < 0 || idx >= _poTersimpan.length) return;
+    _simpanEditRevisiKeArsipInMemory();
     final po = _poTersimpan[idx];
     final items = (po['items'] as List)
         .map((e) => {
@@ -2052,6 +2213,16 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // bergeser kalau ada PO yang dihapus -> verifikasi nomorInt-nya; kalau
   // tidak cocok, cari pakai nomorInt. Tanpa ini, update bisa kena PO lain
   // dan nomor yang sama tersimpan 2x (2 chip nomor sama).
+  // FIX REVIEW V26 (1.8): dbId PO yang sedang direvisi, atau null
+  // kalau yang terbuka bukan revisi. Disimpan di draf supaya restart
+  // tidak mengubah draf revisi jadi PO baru (duplikat).
+  int? _dbIdRevisiAktif() {
+    if (!_poRevisi) return null;
+    final idx = _idxPoRevisi();
+    if (idx < 0) return null;
+    return _poTersimpan[idx]['dbId'] as int?;
+  }
+
   int _idxPoRevisi() {
     var idx = (_poTerbukaIndex >= 0 && _poTerbukaIndex < _poTersimpan.length)
         ? _poTerbukaIndex
@@ -2063,14 +2234,16 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     return idx;
   }
 
-  Future<void> _simpanPO() async {
+  // FIX REVIEW V26 (1.5): kembalikan bool supaya pemanggil
+  // (_akhiriSatuPO) tidak menampilkan 'PO selesai' saat tulis gagal.
+  Future<bool> _simpanPO() async {
     final messenger = ScaffoldMessenger.of(context);
     _commitSemuaBarisPO();
     final data = _bacaBarisPO();
     if (data.isEmpty) {
       messenger.showSnackBar(
           const SnackBar(content: Text('PO kosong, isi dulu 1 baris.')));
-      return;
+      return false;
     }
     // V19 DEDUPE: nomor ini sudah ada di arsip (tap save 2x / = 2x /
     // _poNomor basi) -> anggap revisi, UPDATE entri itu, jangan tambah duplikat.
@@ -2089,26 +2262,39 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
     final nomorSimpan = _nomorPO();
     final tanggalSimpan = DateTime.now().toIso8601String();
-    final itemsDB = data
-        .map((m) => {
-              'item':
-                  "${m['nama']} : ${formatHasil(((m['qty'] as num?)?.toDouble() ?? 0))} x ${formatRupiah(((m['harga'] as num?)?.toDouble() ?? 0).round())} = ${formatRupiah(((m['jumlah'] as num?)?.toDouble() ?? 0).round())}",
-              'rumus': m['step'] ?? '',
-              'namaBarang': m['nama'] ?? '',
-              'hargaAcuan': m['harga'],
-              'satuanAngka': 1,
-              'opSatuan': 'x',
-              'harga': m['harga'],
-              'qty': m['qty'],
-              'jumlah': m['jumlah'],
-              'satuan': m['satuan'] ?? '',
-              // V20: chain ikut ke DB (kalau layer DB menyimpan items
-              // sebagai JSON, chain selamat dari restart; kalau tidak,
-              // kunci ekstra ini diabaikan — tidak merusak apa-apa).
-              'chain': m['chain'] ?? [],
-            })
-        .toList();
+    // FIX REVIEW V26 (3): simpan pecah yang sebenarnya, bukan 1 / 'x'
+    // untuk semua baris. Pecah diambil dari controller baris itu.
+    final itemsDB = data.asMap().entries.map((en) {
+      final i = en.key;
+      final m = en.value;
+      final satuanAngka = double.tryParse(
+              (_pecahCtrls['po-$i-unit']?.text ?? '')
+                  .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+          1;
+      return {
+        'item':
+            "${m['nama']} : ${formatHasil(((m['qty'] as num?)?.toDouble() ?? 0))} x ${formatRupiah(((m['harga'] as num?)?.toDouble() ?? 0).round())} = ${formatRupiah(((m['jumlah'] as num?)?.toDouble() ?? 0).round())}",
+        'rumus': m['step'] ?? '',
+        'namaBarang': m['nama'] ?? '',
+        'hargaAcuan': m['harga'],
+        'satuanAngka': satuanAngka <= 0 ? 1 : satuanAngka,
+        'opSatuan': _opPecah['po-$i-op'] ?? 'x',
+        'harga': m['harga'],
+        'qty': m['qty'],
+        'jumlah': m['jumlah'],
+        'satuan': m['satuan'] ?? '',
+        // V20: chain ikut ke DB (kalau layer DB menyimpan items
+        // sebagai JSON, chain selamat dari restart; kalau tidak,
+        // kunci ekstra ini diabaikan — tidak merusak apa-apa).
+        'chain': m['chain'] ?? [],
+      };
+    }).toList();
+    // FIX REVIEW V26 (1.5 + 1.6): gagal tulis DB tidak lagi tampil
+    // "tersimpan". Revisi yang kehilangan dbId-nya (misal arsip
+    // terhapus) tidak lagi jadi PO in-memory tanpa DB: ia jatuh ke
+    // simpanPoBaru dan dianggap PO baru.
     int? dbId;
+    var dbGagal = false;
     if (_poRevisi) {
       final idx = _idxPoRevisi(); // V19: terverifikasi nomorInt
       dbId = idx >= 0 ? _poTersimpan[idx]['dbId'] as int? : null;
@@ -2123,9 +2309,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             total: total,
             items: itemsDB,
           );
-        } catch (_) {}
+        } catch (_) {
+          dbGagal = true;
+        }
       }
-    } else {
+    }
+    if (!_poRevisi || dbId == null) {
+      // Revisi tanpa dbId (1.6) jatuh ke sini dan dianggap PO baru.
+      if (_poRevisi) _poRevisi = false;
       try {
         dbId = await _db.simpanPoBaru(
           nomor: nomorSimpan,
@@ -2136,7 +2327,17 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           total: total,
           items: itemsDB,
         );
-      } catch (_) {}
+      } catch (_) {
+        dbGagal = true;
+      }
+    }
+    if (dbGagal) {
+      messenger.showSnackBar(
+        const SnackBar(
+            content: Text('GAGAL menyimpan PO — database tidak bisa '
+                'ditulis. PO tidak ditambahkan ke arsip, coba lagi.')),
+      );
+      return false;
     }
     if (pelanggan != 'Tanpa Nama') {
       try {
@@ -2149,7 +2350,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             );
       } catch (_) {}
     }
-    if (!mounted) return;
+    if (!mounted) return false;
     setState(() {
       if (_poRevisi) {
         final idx = _idxPoRevisi(); // V19: terverifikasi nomorInt
@@ -2203,6 +2404,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     await PoHomescreenSync.simpan(_poTersimpan);
     messenger.showSnackBar(
         SnackBar(content: Text('PO $nomorSimpan tersimpan untuk $pelanggan.')));
+    return true;
   }
 
   void _muatPO(Map<String, dynamic> p) {
@@ -2235,6 +2437,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _pelangganC.text = '${p['pelanggan'] ?? ''}';
       _nomorWAC.text = '${p['nomorWA'] ?? ''}';
       _poDicek = (p['dicek'] as bool?) ?? false;
+      // FIX REVIEW V26 (2.9): _muatPO dulu tidak mengatur
+      // _poTerbukaIndex, jadi chevron / chip / _idxPoRevisi menunjuk
+      // PO yang salah sesudah buka arsip dari daftar.
+      _poTerbukaIndex =
+          _poTersimpan.indexWhere((pp) => pp['dbId'] == p['dbId']);
       _poRevisi = true;
       _tambahKePoRevisi = false;
       _tambahKePoIndex = -1;
@@ -2303,7 +2510,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   _commitBarisStep(i);
                   setState(() {
                     (steps[i]['chain'] as List)
-                        .add({'ops': 'x', 'angka': 0.0, 'user': true});
+                        .add({'ops': 'x', 'angka': 1.0, 'user': true});
                   });
                 },
                 onChainOps: (j) {
@@ -2828,7 +3035,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   _commitBarisStep(i);
                   setState(() {
                     (steps[i]['chain'] as List)
-                        .add({'ops': 'x', 'angka': 0.0, 'user': true});
+                        .add({'ops': 'x', 'angka': 1.0, 'user': true});
                   });
                 },
                 onChainOps: (j) {
@@ -3284,33 +3491,80 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       } catch (_) {}
     }
     if (!mounted) return;
-    setState(() => _poTersimpan.removeAt(idx));
+    // FIX REVIEW V26 (2.7): sesudah hapus, _poTerbukaIndex ikut geser.
+    // Dulu chevron / label "PO n/m" menunjuk PO yang salah, dan kalau
+    // PO yang terbuka sendiri yang dihapus, state revisinya tertinggal.
+    setState(() {
+      _poTersimpan.removeAt(idx);
+      if (idx < _poTerbukaIndex) {
+        _poTerbukaIndex--;
+      } else if (idx == _poTerbukaIndex) {
+        _poTerbukaIndex = -1;
+        _poRevisi = false;
+        _tambahKePoRevisi = false;
+        _tambahKePoIndex = -1;
+        _tulisUlangPO([]);
+      }
+    });
     await PoHomescreenSync.simpan(_poTersimpan);
+  }
+
+  // FIX REVIEW V26 (1.1): konversi baris in-memory -> bentuk DB.
+  // Baris in-memory pakai 'nama'/'step'/'chain'. Bentuk DB pakai
+  // 'namaBarang'/'rumus'/'chain'. Dulu toggle cek mengirim bentuk
+  // in-memory ke updatePo -> nama & step hilang saat load berikutnya.
+  List<Map<String, dynamic>> _itemsKeBentukDB(List<dynamic> items) {
+    return items.map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      return <String, dynamic>{
+        'item':
+            "${m['nama'] ?? ''} : ${formatHasil(((m['qty'] as num?)?.toDouble() ?? 0))} x ${formatRupiah(((m['harga'] as num?)?.toDouble() ?? 0).round())} = ${formatRupiah(((m['jumlah'] as num?)?.toDouble() ?? 0).round())}",
+        'rumus': '${m['step'] ?? ''}',
+        'namaBarang': '${m['nama'] ?? ''}',
+        'hargaAcuan': (m['harga'] as num?)?.toDouble() ?? 0,
+        'satuanAngka': 1,
+        'opSatuan': 'x',
+        'harga': (m['harga'] as num?)?.toDouble() ?? 0,
+        'qty': (m['qty'] as num?)?.toDouble() ?? 0,
+        'jumlah': (m['jumlah'] as num?)?.toDouble() ?? 0,
+        'satuan': '${m['satuan'] ?? ''}',
+        'chain': (m['chain'] as List?) ?? [],
+      };
+    }).toList();
   }
 
   // V15: toggle dicek 1 PO dari ikon lingkaran homescreen widget.
   // Pakai PoDatabase.updatePo yang sudah ada (tanda tangan sama dengan
   // yang dipakai tempat lain), lalu sync ulang supaya widget langsung
   // menampilkan centang baru.
+  // FIX REVIEW V26 (1.1 + 1.5): toggle cek dulu kirim bentuk in-memory
+  // ke updatePo (nama/step hilang) dan menyimpan dicek sebagai int
+  // 1/0 padahal panel membaca `po['dicek'] as bool?` -> TypeError.
+  // Sekarang: kirim bentuk DB, simpan dicek sebagai bool, dan kalau
+  // tulis DB gagal -> pulang tanpa mengubah apa-apa (tidak ada lagi
+  // centang palsu yang hilang sesudah restart).
   Future<void> _toggleCekArsipPo(int idx) async {
     if (idx < 0 || idx >= _poTersimpan.length) return;
     final po = _poTersimpan[idx];
     final dbId = po['dbId'] as int?;
     if (dbId == null) return;
     final dicekSekarang = po['dicek'] == true || po['dicek'] == 1;
+    final baru = !dicekSekarang;
     try {
       await _db.updatePo(
         id: dbId,
         tanggal: '${po['tanggal'] ?? ''}',
         pelanggan: '${po['pelanggan'] ?? ''}',
         total: ((po['total'] as num?)?.toDouble() ?? 0),
-        items: List<Map<String, dynamic>>.from((po['items'] as List?) ?? []),
+        items: _itemsKeBentukDB((po['items'] as List?) ?? []),
         nomorWA: '${po['nomorWA'] ?? ''}',
-        dicek: !dicekSekarang,
+        dicek: baru,
       );
-    } catch (_) {}
+    } catch (_) {
+      return; // Tulis gagal -> jangan tampilkan centang palsu.
+    }
     if (!mounted) return;
-    setState(() => _poTersimpan[idx]['dicek'] = !dicekSekarang ? 1 : 0);
+    setState(() => _poTersimpan[idx]['dicek'] = baru);
     await PoHomescreenSync.simpan(_poTersimpan);
   }
 
@@ -3376,18 +3630,38 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     final po = ref.watch(poProvider);
     final n = po.items.length;
     if (_poCtrls.length != n * 5) {
-      _disposeMapCtrls(_poCtrls);
+      // FIX REVIEW V26 (2.6): dulu menambah 1 baris lewat M+ memicu
+      // rebuild SEMUA controller PO -> edit yang belum di-commit di
+      // baris lain tertimpa teks generik. Sekarang: controller yang
+      // sudah ada DIPERTAHANKAN, hanya baris baru yang dibuat, dan
+      // controller baris yang sudah hilang yang dibuang.
       for (var i = 0; i < n; i++) {
         final it = po.items[i];
-        _poCtrls['$i-nama'] = TextEditingController(text: it.namaBarang);
-        _poCtrls['$i-harga'] =
-            TextEditingController(text: '${(it.hargaSatuan as num).round()}');
-        _poCtrls['$i-satuan'] = TextEditingController(text: it.satuan);
-        _poCtrls['$i-qty'] =
-            TextEditingController(text: formatHasil((it.qty as num).toDouble()));
-        _poCtrls['$i-step'] = TextEditingController(
-            text:
-                '${it.namaBarang} : ${it.qty} x ${formatRupiah(it.hargaSatuan)} = ${formatRupiah(it.qty * it.hargaSatuan)}');
+        _poCtrls.putIfAbsent(
+            '$i-nama', () => TextEditingController(text: it.namaBarang));
+        _poCtrls.putIfAbsent(
+            '$i-harga',
+            () => TextEditingController(
+                text: '${(it.hargaSatuan as num).round()}'));
+        _poCtrls.putIfAbsent(
+            '$i-satuan', () => TextEditingController(text: it.satuan));
+        _poCtrls.putIfAbsent(
+            '$i-qty',
+            () => TextEditingController(
+                text: formatHasil((it.qty as num).toDouble())));
+        _poCtrls.putIfAbsent(
+            '$i-step',
+            () => TextEditingController(
+                text:
+                    '${it.namaBarang} : ${it.qty} x ${formatRupiah(it.hargaSatuan)} = ${formatRupiah(it.qty * it.hargaSatuan)}'));
+      }
+      final kunciHidup = <String>{};
+      for (var i = 0; i < n; i++) {
+        kunciHidup.addAll(
+            ['$i-nama', '$i-harga', '$i-satuan', '$i-qty', '$i-step']);
+      }
+      for (final k in _poCtrls.keys.toList()) {
+        if (!kunciHidup.contains(k)) _poCtrls.remove(k)?.dispose();
       }
     }
     // FIX 772JT: total tampil = total simpan, SATU sumber: _bacaBarisPO().
@@ -3699,7 +3973,22 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       dicek: _poTerpilih.contains(i),
                       onCek: () => setState(() {
                         if (_poTerpilih.contains(i)) {
-                          _poTerpilih.remove(i);
+                          // FIX REVIEW V26 (2.7): seleksi ikut geser, bukan cuma dihapus.
+              // Dulu _poTerpilih hanya remove(i) -> seleksi menandai
+              // baris yang salah sesudah hapus.
+              {
+                final geser = <int>{};
+                for (final s in _poTerpilih) {
+                  if (s == i) continue;
+                  geser.add(s > i ? s - 1 : s);
+                }
+                _poTerpilih = geser;
+                if (_poBarisDiedit == i) {
+                  _poBarisDiedit = -1;
+                } else if (_poBarisDiedit > i) {
+                  _poBarisDiedit--;
+                }
+              }
                         } else {
                           _poTerpilih.add(i);
                         }
@@ -3741,7 +4030,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                         setState(() {
                           _poChain
                               .putIfAbsent(i, () => <Map<String, dynamic>>[])
-                              .add({'ops': 'x', 'angka': 0.0, 'user': true});
+                              .add({'ops': 'x', 'angka': 1.0, 'user': true});
                         });
                       },
                       onChainOps: (j) {
@@ -3816,17 +4105,31 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     final nomorWA = _nomorWAC.text.trim();
     final idPelanggan = nomorWA.isEmpty ? namaPelanggan : nomorWA;
     final items = <PoItem>[];
+    // FIX REVIEW V26 (1.3): SATU sumber total. Dulu nota/PDF memakai
+    // harga x qty mentah, sementara arsip memakai _bacaBarisPO()
+    // (kena chain). Baris ber-POT tampil penuh di nota tapi diskon
+    // di arsip. Sekarang nota memakai harga EFEKTIF = jumlah(chain) /
+    // qty, jadi total nota = total arsip = total panel.
+    final bacaNota = _bacaBarisPO();
     for (var i = 0; i < po.items.length; i++) {
       final it = po.items[i];
       final satuanBaris =
           (_poCtrls['$i-satuan']?.text.trim().isNotEmpty == true)
               ? _poCtrls['$i-satuan']!.text.trim()
               : it.satuan;
+      final jumlahBaris = i < bacaNota.length
+          ? (bacaNota[i]['jumlah'] as num?)?.toDouble() ??
+              it.qty * it.hargaSatuan
+          : it.qty * it.hargaSatuan;
+      final qtyBaris = it.qty.toDouble();
+      final hargaEfektif = qtyBaris > 0
+          ? (jumlahBaris / qtyBaris).round()
+          : it.hargaSatuan;
       items.add(
         PoItem(
           namaBarang: it.namaBarang,
           qty: it.qty,
-          hargaSatuan: it.hargaSatuan,
+          hargaSatuan: hargaEfektif,
           diskonItem: it.diskonItem,
           kodeBarang: it.kodeBarang,
           variasi: it.variasi,
@@ -5064,10 +5367,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       // _simpanPO meng-UPDATE nomor PO itu (tambah baris), bukan
       // membuat PO baru. Kunci sudah dihapus kalau pengguna sempat
       // pindah PO lewat chip / _muatPO / _siapkanPOBaru.
-      if (_tambahKePoRevisi) {
-        _poRevisi = true;
-        _poTerbukaIndex = _tambahKePoIndex;
-      }
+      // FIX REVIEW V26 (2.10): cek kosong DULU, baru ubah flag revisi.
+      // Dulu flag _poRevisi/_poTerbukaIndex diubah sebelum cek kosong,
+      // jadi PO kosong yang gagal ditutup tetap meninggalkan state
+      // revisi kotor.
       _commitSemuaBarisPO();
       if (_bacaBarisPO().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -5075,9 +5378,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         );
         return;
       }
+      if (_tambahKePoRevisi) {
+        _poRevisi = true;
+        _poTerbukaIndex = _tambahKePoIndex;
+      }
       final nomorSelesai = _nomorPO();
       final wasRevisi = _poRevisi;
-      await _simpanPO(); // Baru: nomor naik. Revisi: update PO yang dibuka.
+      // FIX REVIEW V26 (1.5): kalau simpan gagal, jangan tampilkan
+      // 'PO selesai' dan jangan tutup PO — data masih di layar.
+      if (!await _simpanPO()) return;
       if (wasRevisi) {
         var maxNomor = 0;
         for (final pp in _poTersimpan) {
@@ -5454,17 +5763,19 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           });
           return;
         }
-        final hargaTerpilihM = barangDipilih == null
-            ? -1
-            : (int.tryParse("${barangDipilih!["harga1"]}") ?? -1);
+        // FIX REVIEW V26 (2.2): qty tidak lagi ditebak dari harga.
+        // Dulu: ketik 5000 pada barang harga 5000 -> dianggap qty 1
+        // karena angkanya sama dengan harga. Sekarang: angka yang
+        // diketik = qty, apa adanya. Tap LS tanpa ketik apa-apa tetap
+        // qty 1 lewat cabang terakhir (bukan lewat tebakan harga).
         int qtyPO;
         if (!entryBaru) {
           final angkaKetik = int.tryParse(_stripBacktick(layar)) ?? 1;
-          qtyPO = (angkaKetik == hargaTerpilihM) ? 1 : angkaKetik;
+          qtyPO = angkaKetik;
         } else if (_qtyMPlus != null) {
           qtyPO = _qtyMPlus!.round();
         } else if (adaQtyHitung) {
-          qtyPO = (qtyHitung.round() == hargaTerpilihM) ? 1 : qtyHitung.round();
+          qtyPO = qtyHitung.round();
         } else {
           qtyPO = 1;
         }
@@ -5477,7 +5788,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           if (_hargaLayarDiubah) {
             if (opPending.isNotEmpty && akumulator > 0) {
               harga = akumulator.round();
-            } else if (nilaiLayar > 0) {
+            } else if (nilaiLayar > 0 && lastOp.isEmpty) {
+              // FIX REVIEW V26 (2.1): layar baru boleh dipakai sebagai
+              // harga kalau ia angka yang diketik user, BUKAN hasil
+              // '='. Dulu: ketik 3 lalu M+ pada barang 20000 -> harga
+              // diambil dari layar (3) -> total 3 x 3 = 9. Dulu juga:
+              // 3 x 20000 = lalu M+ -> harga = subtotal 60000 ->
+              // total 3 x 60000 = 180000. Sekarang kalau layar adalah
+              // hasil '=' (lastOp terisi), pakai harga barang (hargaAwal).
               harga = nilaiLayar.round();
             }
           }
@@ -5580,13 +5898,35 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           memori -= double.tryParse(_stripBacktick(layar)) ?? 0;
           var pesanM = '';
           final poItemsM = ref.read(poProvider).items;
-          if (poItemsM.isNotEmpty) {
+          // FIX REVIEW V26 (2.8): M- dulu menghapus baris PO terakhir
+          // DAN step terakhir walau keduanya tidak berpasangan (step
+          // dari '=' tidak pernah sampai ke PO, tapi PO-nya tetap
+          // ikut terhapus). Sekarang: baris PO hanya ikut terhapus
+          // kalau namanya muncul di step terakhir (pasangan M+ yang
+          // sama). Kalau tidak, step saja yang dihapus dan baris PO
+          // dipertahankan.
+          var poIkutTerhapus = false;
+          if (poItemsM.isNotEmpty && steps.isNotEmpty) {
+            final lastIdx = poItemsM.length - 1;
+            final namaHapus = poItemsM.last.namaBarang;
+            final teksStepTerakhir =
+                '${steps.last['item'] ?? steps.last['rumus'] ?? ''}';
+            if (namaHapus.isNotEmpty &&
+                teksStepTerakhir.contains(namaHapus)) {
+              ref.read(poProvider.notifier).hapusItem(lastIdx);
+              _geserStateBarisSetelahHapus('po', lastIdx);
+              _disposeMapCtrls(_poCtrls);
+              pesanM = 'Baris PO "$namaHapus" dihapus. ';
+              poIkutTerhapus = true;
+            }
+          } else if (poItemsM.isNotEmpty && steps.isEmpty) {
             final lastIdx = poItemsM.length - 1;
             final namaHapus = poItemsM.last.namaBarang;
             ref.read(poProvider.notifier).hapusItem(lastIdx);
             _geserStateBarisSetelahHapus('po', lastIdx);
             _disposeMapCtrls(_poCtrls);
             pesanM = 'Baris PO "$namaHapus" dihapus. ';
+            poIkutTerhapus = true;
           }
           if (steps.isNotEmpty) {
             final lastIdxStep = steps.length - 1;
@@ -5594,6 +5934,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             _geserStateBarisSetelahHapus('step', lastIdxStep);
             _bangunStepCtrls();
             pesanM += 'Step terakhir CEK dihapus.';
+            if (!poIkutTerhapus && poItemsM.isNotEmpty) {
+              pesanM += ' Baris PO dipertahankan (bukan pasangannya).';
+            }
           }
           if (pesanM.isEmpty) pesanM = 'Tidak ada baris PO / step CEK.';
           layar = '0';
@@ -6773,6 +7116,14 @@ class PoHomescreenSync {
   /// Kembalikan null kalau tidak ada tap dari widget.
   static Future<int?> ambilPoDibuka() async {
     final prefs = await SharedPreferences.getInstance();
+    // V25 FIX TAP WIDGET (lingkaran kuning): reload() WAJIB.
+    // SharedPreferences plugin menyimpan cache di memori Dart sejak
+    // pertama dibuka. Tap ikon widget ditulis Kotlin ke file yang sama,
+    // tapi TIDAK PERNAH masuk cache Dart selama aplikasi masih hidup
+    // di belakang (warm start = kasus paling sering). Tanpa reload(),
+    // Dart baca cache lama -> dbId null -> tap dibuang -> aplikasi
+    // cuma kebuka, aksi edit/preview/pdf/hapus/cek tidak pernah jalan.
+    await prefs.reload();
     final dbId = prefs.getInt(_keyBuka);
     if (dbId != null) {
       await prefs.remove(_keyBuka);
@@ -6785,6 +7136,9 @@ class PoHomescreenSync {
   /// keduanya dari intent yang sama.
   static Future<String?> ambilAksiDibuka() async {
     final prefs = await SharedPreferences.getInstance();
+    // V25: alasan sama seperti ambilPoDibuka — aksi ditulis Kotlin,
+    // tanpa reload() Dart baca cache lama (null / aksi tap sebelumnya).
+    await prefs.reload();
     final aksi = prefs.getString(_keyAksi);
     if (aksi != null) {
       await prefs.remove(_keyAksi);
