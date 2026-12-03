@@ -6,41 +6,11 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
 
-/// Provider homescreen widget Arsip PO.
-///
-/// FIX V11 — PAGINASI DARI BARIS TERLIHAT + HITUNGAN FOLDER:
-/// (1) V10 salah hitung halaman: skip cuma `hal` baris (bukan hal*8),
-///     dan total halaman dari rows.size (termasuk baris tersembunyi).
-///     Akibatnya Hal 2 tampil baris 2..9, dan tombol > bisa jalan
-///     sampai halaman kosong yang tampil "Belum ada PO."
-///     V11: saring dulu baris terlihat, total halaman dari jumlah itu,
-///     halaman dijepit ke rentang valid, tombol > berhenti di akhir.
-/// (2) Nama folder kini bawa hitungan dari Dart (V23):
-///     kastamer = "Nama • N tanggal", tanggal = "tanggal • N PO".
-///     Hitungan dihitung Dart dari arsip, bukan dari Provider.
-/// FIX V10 — KEMBALI KE BARIS STATIS (addView), DENGAN ID LAYOUT V9 +
-/// AKSI CEK:
-///
-/// KENAPA V9 GAGAL (widget tampil KOSONG, folder kastamer / tanggal / PO
-/// hilang): V9 memakai setRemoteAdapter ke R.id.daftar_statis, tapi di
-/// layout po_widget_layout.xml (V4b) daftar_statis adalah LinearLayout
-/// BIASA, bukan ListView. setRemoteAdapter ke view yang bukan AdapterView
-/// gagal diam-diam: tidak ada baris yang tampil, dan empty-view pun tidak
-/// pernah muncul karena visibilitasnya digerakkan oleh adapter. Hasilnya
-/// area widget putih kosong persis seperti screenshot.
-/// V8 (addView baris statis) dulu TAMPIL — V10 kembali ke cara itu, tapi
-/// memakai ID layout baris V9 (btn_po_cek / btn_po_edit / btn_po_preview /
-/// btn_po_pdf / btn_po_hapus) + aksi CEK yang belum ada di V8.
-///
-/// Tap ikon per baris (V10): tiap ikon punya PendingIntent sendiri yang
-/// menulis dbId + aksi langsung ke SharedPreferences
-/// 'flutter.po_widget_buka_dbid' / 'flutter.po_widget_aksi', lalu membuka
-/// MainActivity. MainActivity + Dart (_cekPoDariWidget) membaca dan
-/// memprosesnya sekali lalu menghapus. Tap baris (teks PO) = buka PO.
 class PoWidgetProvider : AppWidgetProvider() {
 
     companion object {
@@ -53,11 +23,14 @@ class PoWidgetProvider : AppWidgetProvider() {
         const val ACTION_KLIK_BARIS = "PO_WIDGET_KLIK_BARIS"
         const val ACTION_HALAMAN_SEBELUMNYA = "PO_WIDGET_HALAMAN_SEBELUMNYA"
         const val ACTION_HALAMAN_BERIKUTNYA = "PO_WIDGET_HALAMAN_BERIKUTNYA"
+
         const val PREFS_BUKA = "po_widget_buka"
         const val PREFS_HAL = "po_widget_hal"
+
         const val KEY_KUNCI = "kunci"
         const val KEY_AKSI = "aksi"
         const val KEY_DBID = "dbId"
+
         const val PER_HALAMAN = 8
     }
 
@@ -69,7 +42,7 @@ class PoWidgetProvider : AppWidgetProvider() {
         for (widgetId in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.po_widget_layout)
 
-            // Tap header -> buka aplikasi saja, tanpa aksi apa pun.
+            // Header hanya membuka aplikasi.
             val bukaApp = PendingIntent.getActivity(
                 context,
                 1,
@@ -85,60 +58,44 @@ class PoWidgetProvider : AppWidgetProvider() {
             val jumlahPo = rows.count { it.optString("t") == "p" }
 
             views.setTextViewText(R.id.widget_jumlah, "$jumlahPo PO")
-            views.setTextViewText(
-                R.id.widget_total,
-                "Total Rp ${formatRibuan(totalSemua)}"
-            )
+            views.setTextViewText(R.id.widget_total, "Total Rp ${formatRibuan(totalSemua)}")
 
             val prefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
             val buka = prefs.getStringSet(PREFS_BUKA, emptySet()) ?: emptySet()
             val halMentah = prefs.getInt(PREFS_HAL, 0)
 
-            // V11: halaman dari baris TERLIHAT saja (sesudah filter
-            // folder buka/tutup). Potong daftarnya, jangan lompat
-            // satu-satu — cara lama hanya skip `hal` baris.
+            views.removeAllViews(R.id.daftar_statis)
+
             val terlihat = barisTerlihat(rows, buka)
-            val totalHalaman = ((terlihat.size + PER_HALAMAN - 1) / PER_HALAMAN)
-                .coerceAtLeast(1)
+            val totalHalaman = ((terlihat.size + PER_HALAMAN - 1) / PER_HALAMAN).coerceAtLeast(1)
             val hal = halMentah.coerceIn(0, totalHalaman - 1)
-            if (hal != halMentah) prefs.edit().putInt(PREFS_HAL, hal).apply()
+            if (hal != halMentah) {
+                prefs.edit().putInt(PREFS_HAL, hal).apply()
+            }
+
             val mulai = hal * PER_HALAMAN
             val sampai = minOf(mulai + PER_HALAMAN, terlihat.size)
             for (i in mulai until sampai) {
                 val row = terlihat[i]
                 when (row.optString("t")) {
-                    "k" -> views.addView(
-                        R.id.daftar_statis,
-                        barisKastamer(context, row, buka)
-                    )
-                    "d" -> views.addView(
-                        R.id.daftar_statis,
-                        barisTanggal(context, row, buka)
-                    )
-                    "p" -> views.addView(
-                        R.id.daftar_statis,
-                        barisPo(context, row)
-                    )
+                    "k" -> views.addView(R.id.daftar_statis, barisKastamer(context, row, buka))
+                    "d" -> views.addView(R.id.daftar_statis, barisTanggal(context, row, buka))
+                    "p" -> views.addView(R.id.daftar_statis, barisPo(context, row))
                 }
             }
+
             val tampil = sampai - mulai
+            views.setViewVisibility(
+                R.id.widget_kosong,
+                if (tampil == 0) View.VISIBLE else View.GONE
+            )
 
-            if (tampil == 0) {
-                views.setViewVisibility(R.id.widget_kosong, android.view.View.VISIBLE)
-            } else {
-                views.setViewVisibility(R.id.widget_kosong, android.view.View.GONE)
-            }
-
-            // Tombol halaman: cuma tampil kalau ada halaman lain.
-            // totalHalaman sudah dihitung V11 dari baris terlihat di atas.
             views.setViewVisibility(
                 R.id.widget_paginasi,
-                if (totalHalaman > 1) android.view.View.VISIBLE else android.view.View.GONE
+                if (totalHalaman > 1) View.VISIBLE else View.GONE
             )
-            views.setTextViewText(
-                R.id.widget_halaman,
-                "Hal ${hal + 1} / $totalHalaman"
-            )
+            views.setTextViewText(R.id.widget_halaman, "Hal ${hal + 1} / $totalHalaman")
+
             val klikSebelumnya = PendingIntent.getBroadcast(
                 context,
                 9001,
@@ -162,29 +119,19 @@ class PoWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    // ===== Baris folder kastamer (header grup) =====
     private fun barisKastamer(
         context: Context,
         row: JSONObject,
         buka: Set<String>
     ): RemoteViews {
-        val nama = row.optString("nama")
+        val nama = row.optString("nama", "kastamer")
         val terbuka = buka.contains("k:$nama")
-        val views = RemoteViews(context.packageName, R.layout.po_widget_row_kastamer)
-        // V11: hitungan dari Dart V23 (jumlah tanggal di kastamer ini).
         val jumlahTanggal = row.optInt("jumlahTanggal", 0)
-        views.setTextViewText(
-            R.id.row_kastamer_nama,
-            "$nama • $jumlahTanggal tanggal"
-        )
-        views.setTextViewText(
-            R.id.row_kastamer_total,
-            "Rp ${formatRibuan(row.optDouble("total", 0.0))}"
-        )
-        views.setTextViewText(
-            R.id.row_kastamer_panah,
-            if (terbuka) "▼" else "▶"
-        )
+        val views = RemoteViews(context.packageName, R.layout.po_widget_row_kastamer)
+
+        views.setTextViewText(R.id.row_kastamer_nama, "$nama • $jumlahTanggal tanggal")
+        views.setTextViewText(R.id.row_kastamer_total, "Rp ${formatRibuan(row.optDouble("total", 0.0))}")
+        views.setTextViewText(R.id.row_kastamer_panah, if (terbuka) "▼" else "▶")
         views.setOnClickPendingIntent(
             R.id.baris_kastamer,
             klikBaris(context, ACTION_KLIK_BARIS, "k:$nama", -1)
@@ -192,30 +139,20 @@ class PoWidgetProvider : AppWidgetProvider() {
         return views
     }
 
-    // ===== Baris folder tanggal (subheader) =====
     private fun barisTanggal(
         context: Context,
         row: JSONObject,
         buka: Set<String>
     ): RemoteViews {
-        val tanggal = row.optString("tanggal")
-        val nama = row.optString("nama")
+        val tanggal = row.optString("tanggal", "")
+        val nama = row.optString("nama", "kastamer")
         val terbuka = buka.contains("d:$nama|$tanggal")
-        val views = RemoteViews(context.packageName, R.layout.po_widget_row_tanggal)
-        // V11: hitungan dari Dart V23 (jumlah PO di tanggal ini).
         val jumlahPo = row.optInt("jumlahPo", 0)
-        views.setTextViewText(
-            R.id.row_tanggal_teks,
-            "$tanggal • $jumlahPo PO"
-        )
-        views.setTextViewText(
-            R.id.row_tanggal_total,
-            "Rp ${formatRibuan(row.optDouble("total", 0.0))}"
-        )
-        views.setTextViewText(
-            R.id.row_tanggal_panah,
-            if (terbuka) "▼" else "▶"
-        )
+        val views = RemoteViews(context.packageName, R.layout.po_widget_row_tanggal)
+
+        views.setTextViewText(R.id.row_tanggal_teks, "$tanggal • $jumlahPo PO")
+        views.setTextViewText(R.id.row_tanggal_total, "Rp ${formatRibuan(row.optDouble("total", 0.0))}")
+        views.setTextViewText(R.id.row_tanggal_panah, if (terbuka) "▼" else "▶")
         views.setOnClickPendingIntent(
             R.id.baris_tanggal,
             klikBaris(context, ACTION_KLIK_BARIS, "d:$nama|$tanggal", -1)
@@ -223,31 +160,30 @@ class PoWidgetProvider : AppWidgetProvider() {
         return views
     }
 
-    // ===== Baris daun PO (V9: 5 ikon aksi + tap baris = buka) =====
     private fun barisPo(context: Context, row: JSONObject): RemoteViews {
-        val nomor = row.optString("nomor")
-        val pelanggan = row.optString("pelanggan")
+        val nomor = row.optString("nomor", "")
+        val pelanggan = row.optString("pelanggan", "kastamer")
         val total = row.optDouble("total", 0.0)
         val jumlahItem = row.optInt("jumlahItem", 0)
-        val dicek = row.optBoolean("dicek", false)
+        val dicek = when (val v = row.opt("dicek")) {
+            is Boolean -> v
+            is Number -> v.toInt() != 0
+            is String -> v == "1" || v.equals("true", ignoreCase = true)
+            else -> false
+        }
         val dbId = row.optInt("dbId", -1)
         val views = RemoteViews(context.packageName, R.layout.po_widget_row_po)
-        views.setTextViewText(R.id.row_po_nomor, nomor)
+
+        views.setTextViewText(R.id.row_po_nomor, if (nomor.isEmpty()) "(tanpa nomor)" else nomor)
         views.setTextViewText(R.id.row_po_pelanggan, pelanggan)
-        views.setTextViewText(
-            R.id.row_po_sub,
-            "$jumlahItem item • Rp ${formatRibuan(total)}"
-        )
+        views.setTextViewText(R.id.row_po_sub, "$jumlahItem item • Rp ${formatRibuan(total)}")
         views.setImageViewResource(
             R.id.btn_po_cek,
             if (dicek) R.drawable.ic_po_cek_on else R.drawable.ic_po_cek_off
         )
-        // Tap baris (teks) = buka PO di kalkulator.
-        views.setOnClickPendingIntent(
-            R.id.baris_po,
-            klikBaris(context, ACTION_BUKA_PO, null, dbId)
-        )
-        // 5 ikon aksi, masing-masing PendingIntent sendiri.
+
+        // Area teks/latar baris PO (lingkaran biru selain ikon kuning) TIDAK bisa di-tap.
+        // Hanya ikon yang memiliki PendingIntent masing-masing:
         views.setOnClickPendingIntent(
             R.id.btn_po_cek,
             klikBaris(context, ACTION_CEK_PO, null, dbId)
@@ -271,9 +207,6 @@ class PoWidgetProvider : AppWidgetProvider() {
         return views
     }
 
-    // PendingIntent broadcast per baris/ikon, requestCode unik per dbId +
-    // aksi supaya tap ikon PO lain tidak tertukar (PendingIntent di-cache
-    // Android berdasarkan Intent + requestCode).
     private fun klikBaris(
         context: Context,
         aksi: String,
@@ -295,7 +228,6 @@ class PoWidgetProvider : AppWidgetProvider() {
         )
     }
 
-    // ===== Terima tap: toggle folder / ganti halaman / teruskan aksi PO =====
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val prefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
@@ -304,8 +236,6 @@ class PoWidgetProvider : AppWidgetProvider() {
             intent.action == ACTION_HALAMAN_BERIKUTNYA
         ) {
             val hal = prefs.getInt(PREFS_HAL, 0)
-            // V11: tombol > dijepit ke halaman terakhir dari baris
-            // terlihat. Tanpa jepit, > bisa jalan sampai halaman kosong.
             val buka = prefs.getStringSet(PREFS_BUKA, emptySet()) ?: emptySet()
             val totalHalaman = ((barisTerlihat(
                 bacaRows(context),
@@ -326,7 +256,7 @@ class PoWidgetProvider : AppWidgetProvider() {
         val kunci = intent.getStringExtra(KEY_KUNCI)
         val dbId = intent.getIntExtra(KEY_DBID, -1)
 
-        // Tap folder: toggle buka/tutup folder itu saja, tetap di tempat.
+        // Tap folder: buka/tutup folder saja, tetap di tempat.
         if (kunci != null) {
             val buka = prefs.getStringSet(PREFS_BUKA, emptySet())?.toMutableSet()
                 ?: mutableSetOf()
@@ -336,10 +266,9 @@ class PoWidgetProvider : AppWidgetProvider() {
             return
         }
 
-        // Tap PO: tulis dbId + aksi untuk dibaca Dart sekali, lalu buka app.
+        // Tap ikon PO: tulis dbId + namaAksi lalu buka MainActivity.
         if (dbId >= 0) {
             val namaAksi = when (aksi) {
-                ACTION_BUKA_PO -> "buka"
                 ACTION_CEK_PO -> "cek"
                 ACTION_EDIT_PO -> "edit"
                 ACTION_PREVIEW_PO -> "preview"
@@ -354,6 +283,7 @@ class PoWidgetProvider : AppWidgetProvider() {
                 .putInt("flutter.po_widget_buka_dbid", dbId)
                 .putString("flutter.po_widget_aksi", namaAksi)
                 .apply()
+
             context.startActivity(
                 Intent(context, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -362,24 +292,48 @@ class PoWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    // Satu aturan terlihat dipakai onUpdate + onReceive, supaya halaman
-    // dan tap folder tidak pernah beda hitungan.
     private fun barisTerlihat(
         rows: List<JSONObject>,
         buka: Set<String>
     ): List<JSONObject> {
-        return rows.filter { row ->
+        val hasil = mutableListOf<JSONObject>()
+        var kastamerAktif: String? = null
+        var tanggalAktif: String? = null
+
+        for (row in rows) {
             when (row.optString("t")) {
-                "k" -> true
-                "d" -> buka.contains("k:${row.optString("nama")}")
-                "p" -> buka.contains("k:${row.optString("pelanggan")}") &&
-                    buka.contains("d:${row.optString("pelanggan")}|${row.optString("tanggal")}")
-                else -> true
+                "k" -> {
+                    val nama = row.optString("nama", "")
+                    kastamerAktif = if (nama.isNotEmpty() && buka.contains("k:$nama")) nama else null
+                    tanggalAktif = null
+                    if (nama.isNotEmpty()) hasil.add(row)
+                }
+                "d" -> {
+                    val nama = row.optString("nama", "")
+                    val tanggal = row.optString("tanggal", "")
+                    if (kastamerAktif != null && nama == kastamerAktif && tanggal.isNotEmpty()) {
+                        hasil.add(row)
+                        tanggalAktif = if (buka.contains("d:$nama|$tanggal")) tanggal else null
+                    } else {
+                        tanggalAktif = null
+                    }
+                }
+                "p" -> {
+                    val pelanggan = row.optString("pelanggan", "")
+                    val tanggal = row.optString("tanggal", "")
+                    if (kastamerAktif != null &&
+                        tanggalAktif != null &&
+                        pelanggan == kastamerAktif &&
+                        tanggal == tanggalAktif
+                    ) {
+                        hasil.add(row)
+                    }
+                }
             }
         }
+        return hasil
     }
 
-    // Dipanggil saat Flutter kirim broadcast update lewat MethodChannel.
     private fun refreshSemua(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(
@@ -391,8 +345,6 @@ class PoWidgetProvider : AppWidgetProvider() {
         context.sendBroadcast(update)
     }
 
-    // Baca snapshot arsip PO yang ditulis PoHomescreenSync.simpan() di Dart:
-    // file 'FlutterSharedPreferences', key 'flutter.po_widget_data'.
     private fun bacaRows(context: Context): List<JSONObject> {
         return try {
             val prefs = context.getSharedPreferences(
