@@ -7,18 +7,6 @@ import android.widget.RemoteViewsService
 import org.json.JSONArray
 import org.json.JSONObject
 
-/// Factory baris homescreen widget Arsip PO.
-///
-/// FIX V9 — TIAP IKON PUNYA AKSI SENDIRI:
-/// Sebelumnya baris widget tidak memasang fill-in intent per ikon, jadi tap
-/// ikon mana pun jatuh ke PendingIntent template yang sama -> semuanya cuma
-/// membuka aplikasi. Sekarang tiap ikon (cek / edit / preview / PDF / hapus)
-/// dipasangi Intent-nya sendiri lewat setOnClickFillInIntent:
-///   aksi = "cek" | "edit" | "preview" | "pdf" | "hapus", + dbId PO itu.
-/// Intent template-nya dipasang PoWidgetProvider ke MainActivity dengan
-/// action "PO_WIDGET_AKSI". Fill-in intent ini yang membedakan tiap ikon.
-/// Root baris SENGAJA tidak dipasangi fill-in intent, supaya tap di area
-/// kosong baris tidak ikut menjalankan salah satu aksi.
 class PoWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
         PoWidgetFactory(applicationContext)
@@ -26,8 +14,6 @@ class PoWidgetService : RemoteViewsService() {
 
 private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.RemoteViewsFactory {
 
-    // Satu baris widget: 'k' = header kastamer, 'd' = subheader tanggal,
-    // 'p' = daun PO (yang punya 5 ikon).
     private var rows: JSONArray = JSONArray()
 
     override fun onCreate() {}
@@ -44,7 +30,10 @@ private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.Rem
         }
     }
 
-    override fun onDestroy() { rows = JSONArray() }
+    override fun onDestroy() {
+        rows = JSONArray()
+    }
+
     override fun getCount(): Int = rows.length()
     override fun getViewTypeCount(): Int = 3
     override fun getItemId(position: Int): Long = position.toLong()
@@ -52,14 +41,22 @@ private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.Rem
     override fun getLoadingView(): RemoteViews? = null
 
     override fun getViewAt(position: Int): RemoteViews {
-        val row = try { rows.getJSONObject(position) } catch (_: Exception) { JSONObject() }
+        val row = try {
+            rows.getJSONObject(position)
+        } catch (_: Exception) {
+            JSONObject()
+        }
         return when (row.optString("t", "")) {
             "k" -> RemoteViews(ctx.packageName, R.layout.po_widget_row_kastamer).apply {
-                setTextViewText(R.id.row_kastamer_nama, row.optString("nama", "kastamer"))
+                val nama = row.optString("nama", "kastamer")
+                val jumlahTanggal = row.optInt("jumlahTanggal", 0)
+                setTextViewText(R.id.row_kastamer_nama, "$nama • $jumlahTanggal tanggal")
                 setTextViewText(R.id.row_kastamer_total, formatRp(row.optDouble("total", 0.0)))
             }
             "d" -> RemoteViews(ctx.packageName, R.layout.po_widget_row_tanggal).apply {
-                setTextViewText(R.id.row_tanggal_teks, row.optString("tanggal", ""))
+                val tanggal = row.optString("tanggal", "")
+                val jumlahPo = row.optInt("jumlahPo", 0)
+                setTextViewText(R.id.row_tanggal_teks, "$tanggal • $jumlahPo PO")
                 setTextViewText(R.id.row_tanggal_total, formatRp(row.optDouble("total", 0.0)))
             }
             else -> barisPo(row)
@@ -67,8 +64,6 @@ private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.Rem
     }
 
     private fun barisPo(row: JSONObject): RemoteViews {
-        // dbId ditulis Flutter di PoHomescreenSync.simpan(). Fallback ke 'id'
-        // kalau data lama yang belum punya 'dbId'.
         var dbId = row.optInt("dbId", -1)
         if (dbId < 0) dbId = row.optInt("id", -1)
         val nomor = row.optString("nomor", "")
@@ -85,28 +80,21 @@ private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.Rem
         return RemoteViews(ctx.packageName, R.layout.po_widget_row_po).apply {
             setTextViewText(R.id.row_po_nomor, if (nomor.isEmpty()) "(tanpa nomor)" else nomor)
             setTextViewText(R.id.row_po_pelanggan, pelanggan)
-            setTextViewText(
-                R.id.row_po_sub,
-                "$jumlahItem item • ${formatRp(total)}"
-            )
-            // Ikon status: lingkaran centang kalau sudah dicek.
+            setTextViewText(R.id.row_po_sub, "$jumlahItem item • ${formatRp(total)}")
             setImageViewResource(
                 R.id.btn_po_cek,
                 if (dicek) R.drawable.ic_po_cek_on else R.drawable.ic_po_cek_off
             )
-            // ===== V9: TIAP IKON DAPAT FILL-IN INTENT SENDIRI =====
-            // Tanpa ini, semua tap = intent template yang sama.
+
+            // Hanya ikon yang diberi fill-in intent; root baris tidak dipasang aksi.
             setOnClickFillInIntent(R.id.btn_po_cek, fillIn("cek", dbId))
             setOnClickFillInIntent(R.id.btn_po_edit, fillIn("edit", dbId))
             setOnClickFillInIntent(R.id.btn_po_preview, fillIn("preview", dbId))
             setOnClickFillInIntent(R.id.btn_po_pdf, fillIn("pdf", dbId))
             setOnClickFillInIntent(R.id.btn_po_hapus, fillIn("hapus", dbId))
-            // Root baris TIDAK dipasangi fill-in intent.
         }
     }
 
-    /// Fill-in intent untuk 1 ikon: aksi + dbId PO. Nanti digabung dengan
-    /// intent template (MainActivity, action PO_WIDGET_AKSI) di Provider.
     private fun fillIn(aksi: String, dbId: Int): Intent =
         Intent().putExtra("aksi", aksi).putExtra("dbId", dbId)
 
