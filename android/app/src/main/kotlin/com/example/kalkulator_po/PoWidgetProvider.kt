@@ -12,6 +12,16 @@ import org.json.JSONObject
 
 /// Provider homescreen widget Arsip PO.
 ///
+/// FIX V11 — PAGINASI DARI BARIS TERLIHAT + HITUNGAN FOLDER:
+/// (1) V10 salah hitung halaman: skip cuma `hal` baris (bukan hal*8),
+///     dan total halaman dari rows.size (termasuk baris tersembunyi).
+///     Akibatnya Hal 2 tampil baris 2..9, dan tombol > bisa jalan
+///     sampai halaman kosong yang tampil "Belum ada PO."
+///     V11: saring dulu baris terlihat, total halaman dari jumlah itu,
+///     halaman dijepit ke rentang valid, tombol > berhenti di akhir.
+/// (2) Nama folder kini bawa hitungan dari Dart (V23):
+///     kastamer = "Nama • N tanggal", tanggal = "tanggal • N PO".
+///     Hitungan dihitung Dart dari arsip, bukan dari Provider.
 /// FIX V10 — KEMBALI KE BARIS STATIS (addView), DENGAN ID LAYOUT V9 +
 /// AKSI CEK:
 ///
@@ -82,29 +92,21 @@ class PoWidgetProvider : AppWidgetProvider() {
 
             val prefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
             val buka = prefs.getStringSet(PREFS_BUKA, emptySet()) ?: emptySet()
-            val hal = prefs.getInt(PREFS_HAL, 0)
+            val halMentah = prefs.getInt(PREFS_HAL, 0)
 
-            var tampil = 0
-            var kursor = 0
-            var halamanAktif = 0
-            for (row in rows) {
-                val t = row.optString("t")
-                val tampilkan = when (t) {
-                    "k" -> true
-                    "d" -> buka.contains("k:${row.optString("nama")}")
-                    "p" -> buka.contains("k:${row.optString("pelanggan")}") &&
-                        buka.contains("d:${row.optString("pelanggan")}|${row.optString("tanggal")}")
-                    else -> true
-                }
-                if (!tampilkan) continue
-                if (kursor >= PER_HALAMAN) break
-                if (halamanAktif < hal) {
-                    halamanAktif++
-                    continue
-                }
-                tampil++
-                kursor++
-                when (t) {
+            // V11: halaman dari baris TERLIHAT saja (sesudah filter
+            // folder buka/tutup). Potong daftarnya, jangan lompat
+            // satu-satu — cara lama hanya skip `hal` baris.
+            val terlihat = barisTerlihat(rows, buka)
+            val totalHalaman = ((terlihat.size + PER_HALAMAN - 1) / PER_HALAMAN)
+                .coerceAtLeast(1)
+            val hal = halMentah.coerceIn(0, totalHalaman - 1)
+            if (hal != halMentah) prefs.edit().putInt(PREFS_HAL, hal).apply()
+            val mulai = hal * PER_HALAMAN
+            val sampai = minOf(mulai + PER_HALAMAN, terlihat.size)
+            for (i in mulai until sampai) {
+                val row = terlihat[i]
+                when (row.optString("t")) {
                     "k" -> views.addView(
                         R.id.daftar_statis,
                         barisKastamer(context, row, buka)
@@ -119,6 +121,7 @@ class PoWidgetProvider : AppWidgetProvider() {
                     )
                 }
             }
+            val tampil = sampai - mulai
 
             if (tampil == 0) {
                 views.setViewVisibility(R.id.widget_kosong, android.view.View.VISIBLE)
@@ -127,7 +130,7 @@ class PoWidgetProvider : AppWidgetProvider() {
             }
 
             // Tombol halaman: cuma tampil kalau ada halaman lain.
-            val totalHalaman = ((rows.size + PER_HALAMAN - 1) / PER_HALAMAN).coerceAtLeast(1)
+            // totalHalaman sudah dihitung V11 dari baris terlihat di atas.
             views.setViewVisibility(
                 R.id.widget_paginasi,
                 if (totalHalaman > 1) android.view.View.VISIBLE else android.view.View.GONE
@@ -168,7 +171,12 @@ class PoWidgetProvider : AppWidgetProvider() {
         val nama = row.optString("nama")
         val terbuka = buka.contains("k:$nama")
         val views = RemoteViews(context.packageName, R.layout.po_widget_row_kastamer)
-        views.setTextViewText(R.id.row_kastamer_nama, nama)
+        // V11: hitungan dari Dart V23 (jumlah tanggal di kastamer ini).
+        val jumlahTanggal = row.optInt("jumlahTanggal", 0)
+        views.setTextViewText(
+            R.id.row_kastamer_nama,
+            "$nama • $jumlahTanggal tanggal"
+        )
         views.setTextViewText(
             R.id.row_kastamer_total,
             "Rp ${formatRibuan(row.optDouble("total", 0.0))}"
@@ -194,7 +202,12 @@ class PoWidgetProvider : AppWidgetProvider() {
         val nama = row.optString("nama")
         val terbuka = buka.contains("d:$nama|$tanggal")
         val views = RemoteViews(context.packageName, R.layout.po_widget_row_tanggal)
-        views.setTextViewText(R.id.row_tanggal_teks, tanggal)
+        // V11: hitungan dari Dart V23 (jumlah PO di tanggal ini).
+        val jumlahPo = row.optInt("jumlahPo", 0)
+        views.setTextViewText(
+            R.id.row_tanggal_teks,
+            "$tanggal • $jumlahPo PO"
+        )
         views.setTextViewText(
             R.id.row_tanggal_total,
             "Rp ${formatRibuan(row.optDouble("total", 0.0))}"
@@ -291,10 +304,17 @@ class PoWidgetProvider : AppWidgetProvider() {
             intent.action == ACTION_HALAMAN_BERIKUTNYA
         ) {
             val hal = prefs.getInt(PREFS_HAL, 0)
+            // V11: tombol > dijepit ke halaman terakhir dari baris
+            // terlihat. Tanpa jepit, > bisa jalan sampai halaman kosong.
+            val buka = prefs.getStringSet(PREFS_BUKA, emptySet()) ?: emptySet()
+            val totalHalaman = ((barisTerlihat(
+                bacaRows(context),
+                buka
+            ).size + PER_HALAMAN - 1) / PER_HALAMAN).coerceAtLeast(1)
             val baru = if (intent.action == ACTION_HALAMAN_SEBELUMNYA) {
                 maxOf(0, hal - 1)
             } else {
-                hal + 1
+                minOf(hal + 1, totalHalaman - 1)
             }
             prefs.edit().putInt(PREFS_HAL, baru).apply()
             refreshSemua(context)
@@ -342,6 +362,23 @@ class PoWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    // Satu aturan terlihat dipakai onUpdate + onReceive, supaya halaman
+    // dan tap folder tidak pernah beda hitungan.
+    private fun barisTerlihat(
+        rows: List<JSONObject>,
+        buka: Set<String>
+    ): List<JSONObject> {
+        return rows.filter { row ->
+            when (row.optString("t")) {
+                "k" -> true
+                "d" -> buka.contains("k:${row.optString("nama")}")
+                "p" -> buka.contains("k:${row.optString("pelanggan")}") &&
+                    buka.contains("d:${row.optString("pelanggan")}|${row.optString("tanggal")}")
+                else -> true
+            }
+        }
+    }
+
     // Dipanggil saat Flutter kirim broadcast update lewat MethodChannel.
     private fun refreshSemua(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
@@ -365,24 +402,7 @@ class PoWidgetProvider : AppWidgetProvider() {
             val json = prefs.getString("flutter.po_widget_data", null) ?: return emptyList()
             val obj = JSONObject(json)
             val arr = obj.optJSONArray("rows") ?: JSONArray()
-            val mentah = List(arr.length()) { i -> arr.getJSONObject(i) }
-            // V10b (FIX 9x KASTAMER): dedupe. Data basi dari sync lama
-            // (sebelum pengelompokan) bisa berisi folder kastamer yang
-            // sama berulang-ulang. Satu kastamer = satu baris folder,
-            // satu tanggal = satu baris tanggal, satu dbId = satu daun PO.
-            // Ambil kemunculan pertama, sisanya buang.
-            val terlihat = mutableSetOf<String>()
-            val hasil = mutableListOf<JSONObject>()
-            for (row in mentah) {
-                val kunci = when (row.optString("t")) {
-                    "k" -> "k:${row.optString("nama")}"
-                    "d" -> "d:${row.optString("nama")}|${row.optString("tanggal")}"
-                    "p" -> "p:${row.optInt("dbId", -1)}"
-                    else -> "x:${row.toString().hashCode()}"
-                }
-                if (terlihat.add(kunci)) hasil.add(row)
-            }
-            hasil
+            List(arr.length()) { i -> arr.getJSONObject(i) }
         } catch (_: Exception) {
             emptyList()
         }
