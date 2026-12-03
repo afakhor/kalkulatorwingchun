@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- android/app/src/main/res/drawable/ic_po_cek_off.xml -->
+<!-- Lingkaran kosong abu-abu: PO belum dicek. Dipakai po_widget_row_po.xml
+     (android:src awal) dan PoWidgetService V9 saat dicek == false. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#9E9E9E"
+        android:strokeWidth="2"
+        android:pathData="M12,2.5C6.75,2.5 2.5,6.75 2.5,12S6.75,21.5 12,21.5 21.5,17.25 21.5,12 17.25,2.5 12,2.5Z" />
+</vector>
