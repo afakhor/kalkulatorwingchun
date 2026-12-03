@@ -99,12 +99,8 @@ class PoHomescreenSync {
 
       try {
         await _channel.invokeMethod('update');
-      } catch (_) {
-        // Fallback ke updatePeriodMillis widget jika channel belum siap.
-      }
-    } catch (_) {
-      // Kegagalan sync widget tidak boleh mengganggu operasi PO utama.
-    }
+      } catch (_) {}
+    } catch (_) {}
   }
 
   static Future<int?> ambilPoDibuka() async {
