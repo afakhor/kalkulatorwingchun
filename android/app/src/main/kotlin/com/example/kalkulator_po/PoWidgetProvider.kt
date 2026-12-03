@@ -365,7 +365,24 @@ class PoWidgetProvider : AppWidgetProvider() {
             val json = prefs.getString("flutter.po_widget_data", null) ?: return emptyList()
             val obj = JSONObject(json)
             val arr = obj.optJSONArray("rows") ?: JSONArray()
-            List(arr.length()) { i -> arr.getJSONObject(i) }
+            val mentah = List(arr.length()) { i -> arr.getJSONObject(i) }
+            // V10b (FIX 9x KASTAMER): dedupe. Data basi dari sync lama
+            // (sebelum pengelompokan) bisa berisi folder kastamer yang
+            // sama berulang-ulang. Satu kastamer = satu baris folder,
+            // satu tanggal = satu baris tanggal, satu dbId = satu daun PO.
+            // Ambil kemunculan pertama, sisanya buang.
+            val terlihat = mutableSetOf<String>()
+            val hasil = mutableListOf<JSONObject>()
+            for (row in mentah) {
+                val kunci = when (row.optString("t")) {
+                    "k" -> "k:${row.optString("nama")}"
+                    "d" -> "d:${row.optString("nama")}|${row.optString("tanggal")}"
+                    "p" -> "p:${row.optInt("dbId", -1)}"
+                    else -> "x:${row.toString().hashCode()}"
+                }
+                if (terlihat.add(kunci)) hasil.add(row)
+            }
+            hasil
         } catch (_: Exception) {
             emptyList()
         }
