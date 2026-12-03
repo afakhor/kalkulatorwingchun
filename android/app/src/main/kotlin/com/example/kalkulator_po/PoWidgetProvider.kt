@@ -11,6 +11,9 @@ import android.widget.RemoteViews
 /// Provider homescreen widget Arsip PO.
 ///
 /// FIX V9 — TEMPLATE INTENT UNTUK TIAP IKON:
+/// FIX V9.1 — baris 58: R.id.header_widget -> R.id.widget_header,
+/// karena layout po_widget_layout.xml memakai id widget_header.
+/// (Error compile: Unresolved reference 'header_widget'.)
 /// setPendingIntentTemplate dipasang ke ListView. Tiap ikon di tiap baris
 /// sudah punya fill-in intent sendiri (aksi + dbId) dari PoWidgetService.
 /// Android menggabungkan keduanya: tap ikon edit -> MainActivity dengan
@@ -55,7 +58,7 @@ class PoWidgetProvider : AppWidgetProvider() {
                 Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.header_widget, bukaApp)
+            views.setOnClickPendingIntent(R.id.widget_header, bukaApp)
 
             appWidgetManager.updateAppWidget(widgetId, views)
             appWidgetManager.notifyAppWidgetViewDataChanged(widgetId, R.id.daftar_statis)
