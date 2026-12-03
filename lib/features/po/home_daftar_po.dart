@@ -428,6 +428,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
 
   int _poNomor = 1;
   bool _poRevisi = false;
+  // KUNCI TAMBAH PO (V16): dipotret saat tap tombol + besar, dibaca saat
+  // = menutup PO. Menjamin = sesudah + menambah baris ke PO yang statusnya
+  // tampil saat + ditekan (revisi, nomor itu), bukan lari ke PO lain.
+  // Dihapus (false / -1) setiap kali PO aktif diganti eksplisit
+  // (_poKeIndex / _muatPO / _siapkanPOBaru) dan sesudah _simpanPO.
+  bool _tambahKePoRevisi = false;
+  int _tambahKePoIndex = -1;
   bool _poDicek = false;
   final TextEditingController _pelangganC = TextEditingController();
   final TextEditingController _nomorWAC = TextEditingController();
@@ -1041,6 +1048,20 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                         controller: cQty,
                         angka: true,
                         tag: '$tag-$index-qty',
+                      ),
+                    ),
+                    // V17 (BIRU = FORM TAMBAH BARANG): field Satuan selama
+                    // ini TIDAK dirender di baris ini, padahal controller-nya
+                    // sudah ada (cSatuan dari step / PO). Sekarang tampil:
+                    // [Harga] x [Qty] [Satuan] [chain...] [+] [M+].
+                    // Tanpa angka:true supaya bisa huruf (kilo, sak)
+                    // maupun angka, dan bisa diedit lewat keyboard bawah.
+                    SizedBox(
+                      width: 72,
+                      child: _fieldBorderAtas(
+                        label: 'Satuan',
+                        controller: cSatuan,
+                        tag: '$tag-$index-satuan',
                       ),
                     ),
                     for (var j = 0; j < chain.length; j++) ...[
@@ -1779,6 +1800,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _disposeMapCtrls(_poCtrls);
       _poTerbukaIndex = -1;
       _poRevisi = false;
+      _tambahKePoRevisi = false;
+      _tambahKePoIndex = -1;
       _poDicek = false;
       _poTerpilih = {};
       var maxNomor = 0;
@@ -1842,6 +1865,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _pelangganC.text = '${po['pelanggan'] ?? ''}';
       _nomorWAC.text = '${po['nomorWA'] ?? ''}';
       _poRevisi = true;
+      _tambahKePoRevisi = false;
+      _tambahKePoIndex = -1;
       // FIX V10: centang hijau = status PO yang DIPILIH. Sebelumnya
       // _poDicek tidak dimuat di sini, jadi badge 'Sudah dicek' dan
       // ikon centang tidak pernah mengikuti PO yang dipilih pagination.
@@ -1982,6 +2007,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _nomorWAC.clear();
       _poDicek = false;
       _poRevisi = false;
+      _tambahKePoRevisi = false;
+      _tambahKePoIndex = -1;
       _poBarisDiedit = -1;
       _sembunyiSaranPelanggan = false;
       _resetKeyboard();
@@ -2018,6 +2045,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _nomorWAC.text = '${p['nomorWA'] ?? ''}';
       _poDicek = (p['dicek'] as bool?) ?? false;
       _poRevisi = true;
+      _tambahKePoRevisi = false;
+      _tambahKePoIndex = -1;
       _poTerpilih = {};
       _tombolKuningAktif = '';
       poTerbuka = true;
@@ -2649,7 +2678,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   Widget _panelCps() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text(
-        '1 baris = 1 barang. Angka pertama = qty, angka kedua = harga.',
+        '1 baris = 1 barang. Angka pertama = qty, angka kedua = harga (kalau tidak ada, harga = 0), kata terakhir = satuan (kilo, sak, ...).',
         style: TextStyle(fontSize: 11, color: Colors.grey),
       ),
       const SizedBox(height: 6),
@@ -2726,7 +2755,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold)),
                             Text(
-                              'Qty ${r['qty']} x ${formatRupiah(((r['harga'] as num?)?.toDouble() ?? 0).round())} = ${formatRupiah(jumlah.round())}',
+                              'Qty ${r['qty']} x ${formatRupiah(((r['harga'] as num?)?.toDouble() ?? 0).round())} ${r['satuan'] ?? ''} = ${formatRupiah(jumlah.round())}',
                               style: const TextStyle(fontSize: 12),
                             ),
                           ],
@@ -2756,13 +2785,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                                 onPressed: () => setState(() {
                                   final lama = '${r['nama']}'.toLowerCase();
                                   r['nama'] = '${b['nama']}';
-                                  if (((r['harga'] as num?)?.toDouble() ??
-                                          0) ==
-                                      0) {
-                                    r['harga'] =
-                                        double.tryParse('${b['harga1'] ?? ''}') ??
-                                            0;
-                                  }
+                                  // V17 (CPS): tap saran hanya ganti nama +
+                                  // simpan alias. Harga TIDAK diisi dari
+                                  // master — baris CPS default tetap 0.
                                   _aliasCopas[lama] = '${b['kode']}';
                                 }),
                               ),
@@ -2797,6 +2822,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       'harga': harga,
                       'qty': qty,
                       'jumlah': jumlah,
+                      // V17 (CPS): satuan ikut ke CEK supaya baris CEK
+                      // tampil [ harga ] x [ qty ] [ satuan ] seperti
+                      // form tambah barang. dariCps = asal baris ini.
+                      'satuan': '${r['satuan'] ?? ''}',
+                      'dariCps': true,
+                      'chain': <Map<String, dynamic>>[],
+                      'opPecah': 'x',
                     });
                   }
                   final n = _cpsBaris.length;
@@ -3349,6 +3381,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                     // kembali ke kalkulator -> M+ iterasi.
                     onTap: () {
                       _commitSemuaBarisPO();
+                      // V16: kunci target tambah-baris = PO yang statusnya
+                      // tampil sekarang (revisi + index-nya). LS dibuka,
+                      // M+ iterasi, = nanti menambah baris ke PO ini.
+                      _tambahKePoRevisi = _poRevisi;
+                      _tambahKePoIndex = _poTerbukaIndex;
                       _onTapTombolKuning('LS');
                     },
                     borderRadius: BorderRadius.circular(22),
@@ -4157,6 +4194,26 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     } else if (nums.length == 1) {
       qty = nums[0];
     }
+    // V17 (CPS): kata terakhir adalah SATUAN kalau dikenal.
+    // Contoh: "paku 3 kilo" -> nama "paku", satuan "kilo".
+    // "bendrat 10" -> nama "bendrat", satuan "" (kosong, bisa diisi).
+    // "semen 2 sak 50000" -> nama "semen", qty 2, harga 50000, satuan "sak".
+    // Kata yang bukan satuan (misal "cat tembok") tetap jadi nama.
+    var satuan = '';
+    final kataNama = nama.split(' ').where((w) => w.isNotEmpty).toList();
+    if (kataNama.length > 1) {
+      final terakhir = kataNama.last.toLowerCase();
+      final dikenal = daftarSatuan.contains(terakhir) ||
+          daftarBarang.any((b) =>
+              '${b['satuan'] ?? ''}'.toLowerCase() == terakhir ||
+              ((b['satuanList'] as List?) ?? []).any((x) =>
+                  '${(x as Map)['satuan'] ?? ''}'.toLowerCase() == terakhir));
+      if (dikenal) {
+        satuan = kataNama.last;
+        kataNama.removeLast();
+        nama = kataNama.join(' ');
+      }
+    }
     final kunci = nama.toLowerCase();
     Map<String, dynamic>? barangAlias;
     if (_aliasCopas.containsKey(kunci)) {
@@ -4178,13 +4235,19 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         }
       }
     }
-    if (harga == 0) {
-      if (barangAlias != null) {
-        harga = double.tryParse('${barangAlias['harga1']}') ?? 0;
-      }
-      if (harga == 0) harga = hargaAcuan;
-    }
-    return {'nama': nama, 'qty': qty, 'harga': harga};
+    // V17 (CPS): harga default NOL. Dulu di sini harga diisi otomatis
+    // dari harga master barang / hargaAcuan kalau 0 — itu dihapus.
+    // Baris CPS tampil [ 0 ] x [ qty ] [ satuan ], harga diisi manual
+    // di field Harga baris itu (bisa diedit, seperti form tambah barang).
+    // Alias di atas tetap disimpan (untuk pemetaan nama), tapi TIDAK
+    // lagi dipakai untuk mengisi harga.
+    return {
+      'nama': nama,
+      'qty': qty,
+      'harga': harga,
+      'satuan': satuan,
+      'dariCps': true,
+    };
   }
 
   final List<Map<String, dynamic>> daftarBarang = [];
@@ -4786,6 +4849,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     if (_sedangAkhiriPO) return;
     _sedangAkhiriPO = true;
     try {
+      // V16: kalau = ini menutup rangkaian yang diawali tap + besar,
+      // kembalikan status PO ke yang dipotret saat + ditekan, supaya
+      // _simpanPO meng-UPDATE nomor PO itu (tambah baris), bukan
+      // membuat PO baru. Kunci sudah dihapus kalau pengguna sempat
+      // pindah PO lewat chip / _muatPO / _siapkanPOBaru.
+      if (_tambahKePoRevisi) {
+        _poRevisi = true;
+        _poTerbukaIndex = _tambahKePoIndex;
+      }
       _commitSemuaBarisPO();
       if (_bacaBarisPO().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
