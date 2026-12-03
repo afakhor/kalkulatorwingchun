@@ -1,12 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- android/app/src/main/res/layout/po_widget_layout.xml -->
-<!-- V4b + V4d. V4d = V4b ditambah 6 ID yang dipakai PoWidgetProvider V10:
-     widget_jumlah, widget_total, widget_paginasi, widget_halaman,
-     btn_sebelumnya, btn_berikutnya. Tanpa V4d, build gagal:
-     "Unresolved reference" di 6 ID itu.
-     Tetap V4b: daftar_statis adalah LinearLayout biasa (baris ditambah
-     pakai addView), bukan AdapterView, dan tanpa ScrollView / ListView.
-     HANYA view yang didukung RemoteViews: LinearLayout, TextView, Button. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -14,7 +6,6 @@
     android:background="@android:color/white"
     android:padding="8dp">
 
-    <!-- Header: tap buka aplikasi saja, tanpa aksi apa pun. -->
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
@@ -39,8 +30,6 @@
             android:textColor="#666666" />
     </LinearLayout>
 
-    <!-- V4d: ringkasan. Isinya diisi Provider V10:
-         widget_jumlah = "N PO", widget_total = "Total Rp ...". -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -68,15 +57,12 @@
             android:textColor="@android:color/black" />
     </LinearLayout>
 
-    <!-- Daftar datar tree: kastamer -> tanggal -> PO.
-         Baris ditambah Provider pakai addView, satu per satu. -->
     <LinearLayout
         android:id="@+id/daftar_statis"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical" />
 
-    <!-- Tampil hanya kalau tidak ada baris (Provider atur visibility). -->
     <TextView
         android:id="@+id/widget_kosong"
         android:layout_width="match_parent"
@@ -88,9 +74,6 @@
         android:gravity="center"
         android:paddingTop="8dp" />
 
-    <!-- V4d: tombol halaman. Provider sembunyikan kalau cuma 1 halaman.
-         Tombolnya Button (didukung RemoteViews), kliknya broadcast ke
-         PoWidgetProvider: ACTION_HALAMAN_SEBELUMNYA / BERIKUTNYA. -->
     <LinearLayout
         android:id="@+id/widget_paginasi"
         android:layout_width="match_parent"
