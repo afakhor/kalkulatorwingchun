@@ -3,46 +3,27 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Jembatan Flutter -> homescreen widget Android.
-///
-/// Cara kerja:
-/// 1. Flutter merakit snapshot arsip PO jadi JSON (kastamer -> tanggal -> PO,
-///    bentuk datar karena RemoteViews tidak bisa expand/collapse).
-/// 2. JSON disimpan ke SharedPreferences key 'po_widget_data'.
-///    File-nya 'FlutterSharedPreferences', key tersimpan 'flutter.po_widget_data'.
-///    Sisi Kotlin membaca file + key yang sama persis.
-/// 3. Flutter memanggil MethodChannel 'po_widget' -> 'update' supaya provider
-///    langsung refresh, tanpa menunggu updatePeriodMillis 30 menit.
-/// 4. Saat PO di-tap di widget, MainActivity menulis dbId PO itu ke key
-///    'po_widget_buka_dbid'. [ambilPoDibuka] membacanya sekali lalu menghapus,
-///    supaya tidak terbuka berulang-ulang tiap aplikasi dibuka.
 class PoHomescreenSync {
   static const _channel = MethodChannel('po_widget');
   static const _keyData = 'po_widget_data';
   static const _keyBuka = 'po_widget_buka_dbid';
+  static const _keyAksi = 'po_widget_aksi';
 
-  /// Kirim snapshot [_poTersimpan] ke homescreen widget.
-  /// Panggil setiap kali arsip berubah: sesudah _muatDariDB, sesudah simpan PO,
-  /// sesudah hapus PO.
-  static Future<void> simpan(List<Map<String, dynamic>> poTersimpan) async {
+  static Future<void> simpan(List> poTersimpan) async {
     try {
-      final rows = <Map<String, dynamic>>[];
+      final rows = >[];
       var totalSemua = 0.0;
       var jumlahPo = 0;
 
-      // Urutan dari _poTersimpan dipertahankan (terbaru dulu).
-      // Batasi 100 PO terbaru supaya data tidak terlalu besar.
       final daftar = poTersimpan.take(100).toList();
+      final perKastamer = <String, Map<String, List>>>{};
 
-      // Kelompokkan: kastamer -> tanggal (per hari) -> PO.
-      final perKastamer = <String, Map<String, List<Map<String, dynamic>>>>{};
       for (final po in daftar) {
         final kastamer = ('${po['pelanggan'] ?? ''}').trim();
-        // Arsip widget: tanpa nama -> grup 'kastamer'. Data PO-nya tetap
-        // 'Tanpa Nama', jadi form PO / nota / PDF tidak berubah.
         final kunciKastamer = kastamer.isEmpty || kastamer == 'Tanpa Nama'
             ? 'kastamer'
             : kastamer;
+
         final tanggalMentah = ('${po['tanggal'] ?? ''}').trim();
         final parsed = DateTime.tryParse(tanggalMentah);
         final kunciTanggal = tanggalMentah.isEmpty
@@ -50,6 +31,7 @@ class PoHomescreenSync {
             : (parsed != null
                 ? '${parsed.day.toString().padLeft(2, '0')}/${parsed.month.toString().padLeft(2, '0')}/${parsed.year}'
                 : tanggalMentah);
+
         perKastamer.putIfAbsent(kunciKastamer, () => {});
         perKastamer[kunciKastamer]!.putIfAbsent(kunciTanggal, () => []);
         perKastamer[kunciKastamer]![kunciTanggal]!.add(po);
@@ -60,43 +42,46 @@ class PoHomescreenSync {
             .expand((l) => l)
             .fold<double>(
                 0, (a, po) => a + ((po['total'] as num?)?.toDouble() ?? 0));
+
         rows.add({
-          't': 'k', // header kastamer
+          't': 'k',
           'nama': entriKastamer.key,
           'total': totalKastamer,
+          'jumlahTanggal': entriKastamer.value.length,
         });
+
         for (final entriTanggal in entriKastamer.value.entries) {
-          final totalTanggal = entriTanggal.value.fold<double>(0,
-              (a, po) => a + ((po['total'] as num?)?.toDouble() ?? 0));
+          final totalTanggal = entriTanggal.value.fold<double>(
+              0, (a, po) => a + ((po['total'] as num?)?.toDouble() ?? 0));
+
           rows.add({
-            't': 'd', // subheader tanggal
-            // V2 (FIX FOLDER HILANG): baris tanggal WAJIB bawa 'nama'
-            // (kunci kastamer). Sebelumnya tidak ada -> Provider
-            // mengecek buka.contains("k:<nama>") dengan nama "" ->
-            // tidak pernah cocok -> folder tanggal TIDAK PERNAH tampil.
+            't': 'd',
             'nama': entriKastamer.key,
             'tanggal': entriTanggal.key,
             'total': totalTanggal,
+            'jumlahPo': entriTanggal.value.length,
           });
+
           for (final po in entriTanggal.value) {
             final total = ((po['total'] as num?)?.toDouble() ?? 0);
             totalSemua += total;
             jumlahPo++;
+
+            final rawDicek = po['dicek'];
+            final sudahDicek = rawDicek == true ||
+                rawDicek == 1 ||
+                rawDicek.toString() == '1' ||
+                rawDicek.toString().toLowerCase() == 'true';
+
             rows.add({
-              't': 'p', // daun PO, bisa di-tap
+              't': 'p',
               'dbId': po['dbId'],
-              // V2 (FIX FOLDER HILANG): baris PO WAJIB bawa 'tanggal'.
-              // Sebelumnya tidak ada -> Provider mengecek
-              // buka.contains("d:<pelanggan>|<tanggal>") dengan tanggal ""
-              // -> tidak pernah cocok -> daun PO TIDAK PERNAH tampil.
               'tanggal': entriTanggal.key,
               'nomor': '${po['nomor'] ?? ''}',
-              // Daun PO tampilkan label grupnya, jadi PO tanpa nama di widget
-              // tampil 'kastamer', bukan 'Tanpa Nama'.
               'pelanggan': entriKastamer.key,
               'total': total,
               'jumlahItem': (po['items'] as List?)?.length ?? 0,
-              'dicek': po['dicek'] == true,
+              'dicek': sudahDicek,
             });
           }
         }
@@ -104,33 +89,41 @@ class PoHomescreenSync {
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-          _keyData,
-          jsonEncode({
-            'jumlahPo': jumlahPo,
-            'totalSemua': totalSemua,
-            'rows': rows,
-          }));
-      // Picu provider Kotlin untuk refresh sekarang juga.
+        _keyData,
+        jsonEncode({
+          'jumlahPo': jumlahPo,
+          'totalSemua': totalSemua,
+          'rows': rows,
+        }),
+      );
+
       try {
         await _channel.invokeMethod('update');
       } catch (_) {
-        // MethodChannel belum siap (misal di test) -> widget tetap ke-update
-        // lewat updatePeriodMillis 30 menit.
+        // Fallback ke updatePeriodMillis widget jika channel belum siap.
       }
     } catch (_) {
-      // Sync widget tidak boleh menggagalkan simpan PO.
+      // Kegagalan sync widget tidak boleh mengganggu operasi PO utama.
     }
   }
 
-  /// Baca dbId PO yang di-tap di homescreen widget, sekali saja.
-  /// Dipanggil sekali sesudah _muatDariDB di initState.
-  /// Kembalikan null kalau tidak ada tap dari widget.
   static Future<int?> ambilPoDibuka() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     final dbId = prefs.getInt(_keyBuka);
     if (dbId != null) {
       await prefs.remove(_keyBuka);
     }
     return dbId;
+  }
+
+  static Future<String?> ambilAksiDibuka() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final aksi = prefs.getString(_keyAksi);
+    if (aksi != null) {
+      await prefs.remove(_keyAksi);
+    }
+    return aksi;
   }
 }
