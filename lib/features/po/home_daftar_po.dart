@@ -7,7 +7,7 @@ import 'dart:convert';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
 import '../../core/backup_bskr.dart';
-import '../customer/customer_provider.dart';
+import '../customer/customer_provider.dart' hide DaftarOrangPage;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../customer/daftar_orang_page.dart';
 import '../nota/nota_pdf.dart';
