@@ -156,6 +156,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       }
     });
     _muatDariDB();
+    // FIX CPS (chat ini): ketik di salah satu dari nama / WA / alamat
+    // auto-lengkapi 2 lainnya (lihat _sinkronPelangganDari).
+    _pelangganC.addListener(() => _sinkronPelangganDari('nama'));
+    _nomorWAC.addListener(() => _sinkronPelangganDari('wa'));
+    _alamatC.addListener(() => _sinkronPelangganDari('alamat'));
   }
 
   void _disposeMapCtrls(Map<String, TextEditingController> map) {
@@ -171,6 +176,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     _timerSimpanDB?.cancel();
     _nomorWAC.dispose();
     _pelangganC.dispose();
+    _alamatC.dispose();
     _cpsTempelC.dispose();
     _lsCariC.dispose();
     kodeCtrl.dispose();
@@ -499,6 +505,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   bool _poDicek = false;
   final TextEditingController _pelangganC = TextEditingController();
   final TextEditingController _nomorWAC = TextEditingController();
+  // FIX CPS (chat ini, lingkaran biru): field [alamat] — ikut pola
+  // [nama pelanggan] [nomor WA]: label jadi teks border atas, dan ikut
+  // sinkron 3 arah lewat listener di initState.
+  final TextEditingController _alamatC = TextEditingController();
+  bool _sinkronPelangganGuard = false;
   bool _sembunyiSaranPelanggan = false;
   final List<Map<String, dynamic>> _poTersimpan = [];
   final Map<String, TextEditingController> _poCtrls = {};
@@ -558,8 +569,70 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         if (dipilih.nomorWA.isNotEmpty) {
           _nomorWAC.text = dipilih.nomorWA;
         }
+        // FIX CPS (chat ini): history orang membawa [alamat] juga.
+        if (dipilih.alamat.isNotEmpty) {
+          _alamatC.text = dipilih.alamat;
+        }
         _sembunyiSaranPelanggan = true;
       });
+    }
+  }
+
+  // FIX CPS (chat ini, lingkaran biru): [nama pelanggan] [nomor WA]
+  // [alamat] auto sinkron, auto complete, saling melengkapi, saling
+  // merespon. Aturan: hanya field yang KOSONG yang diisi dari pelanggan
+  // yang cocok; field yang sedang diketik tidak pernah ditimpa.
+  // Guard cegah loop antar-listener (isi WA -> listener WA -> isi nama
+  // -> listener nama -> isi WA lagi).
+  void _sinkronPelangganDari(String dari) {
+    if (_sinkronPelangganGuard || !mounted) return;
+    final qNama = _pelangganC.text.trim().toLowerCase();
+    final qWa = _nomorWAC.text.trim();
+    final qAlamat = _alamatC.text.trim().toLowerCase();
+    if (dari == 'nama' && qNama.isEmpty) return;
+    if (dari == 'wa' && qWa.isEmpty) return;
+    if (dari == 'alamat' && qAlamat.isEmpty) return;
+    List<Customer> daftar = [];
+    try {
+      daftar = ref.read(customerProvider);
+    } catch (_) {
+      return;
+    }
+    Customer? cocok;
+    for (final c in daftar) {
+      final namaC = c.namaOrang.trim().toLowerCase();
+      final waC = c.nomorWA.trim();
+      final alamatC = c.alamat.trim().toLowerCase();
+      final kena = dari == 'nama'
+          ? (namaC == qNama || namaC.contains(qNama))
+          : dari == 'wa'
+              ? (waC == qWa || waC.contains(qWa))
+              : (alamatC == qAlamat || alamatC.contains(qAlamat));
+      if (kena) {
+        cocok = c;
+        break;
+      }
+    }
+    if (cocok == null) return;
+    _sinkronPelangganGuard = true;
+    try {
+      if (dari != 'nama' &&
+          _pelangganC.text.trim().isEmpty &&
+          cocok.namaOrang.trim().isNotEmpty) {
+        _pelangganC.text = cocok.namaOrang;
+      }
+      if (dari != 'wa' &&
+          _nomorWAC.text.trim().isEmpty &&
+          cocok.nomorWA.trim().isNotEmpty) {
+        _nomorWAC.text = cocok.nomorWA;
+      }
+      if (dari != 'alamat' &&
+          _alamatC.text.trim().isEmpty &&
+          cocok.alamat.trim().isNotEmpty) {
+        _alamatC.text = cocok.alamat;
+      }
+    } finally {
+      _sinkronPelangganGuard = false;
     }
   }
 
@@ -990,13 +1063,18 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     bool angka = false,
     String? tag,
     bool padat = false,
+    // FIX CPS (chat ini): kalau diisi, tap field memakai ini, bukan
+    // keyboard. Dipakai RIW: tap [Nama Barang] -> buka LS pilih varian.
+    // null = perilaku lama (aktifkan keyboard).
+    VoidCallback? onTapOverride,
   }) {
     return TextField(
       controller: controller,
       readOnly: true,
       showCursor: true,
       keyboardType: angka ? TextInputType.number : TextInputType.text,
-      onTap: () => _aktifkanField(controller, angka ? 2 : 1, tag: tag),
+      onTap: onTapOverride ??
+          () => _aktifkanField(controller, angka ? 2 : 1, tag: tag),
       decoration: InputDecoration(
         labelText: label,
         isDense: true,
@@ -1025,6 +1103,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     void Function(int j)? onChainOps,
     void Function(int j)? onChainHapus,
     VoidCallback? onMPlus,
+    // FIX CPS (chat ini, point 6): tap [Nama Barang] -> LS pilih varian.
+    // null = tap nama tetap buka keyboard (CEK / PO).
+    VoidCallback? onTapNama,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1047,7 +1128,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
               child: _fieldBorderAtas(
                   label: 'Nama Barang',
                   controller: cNama,
-                  tag: '$tag-$index-nama'),
+                  tag: '$tag-$index-nama',
+                  onTapOverride: onTapNama),
             ),
             IconButton(
               icon: const Icon(Icons.delete, size: 20, color: Colors.red),
@@ -1323,6 +1405,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _pelangganC.text = '${m['nama'] ?? ''}';
       final wa = '${m['wa'] ?? ''}';
       if (wa.isNotEmpty) _nomorWAC.text = wa;
+      // FIX CPS (chat ini): tap saran melengkapi [alamat] juga.
+      final alamatSaran = '${m['alamat'] ?? ''}';
+      if (alamatSaran.isNotEmpty) _alamatC.text = alamatSaran;
       _sembunyiSaranPelanggan = true;
       _resetKeyboard();
     });
@@ -1339,6 +1424,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         if (m['nama']!.toLowerCase() == namaKetik &&
             (m['wa'] ?? '').isNotEmpty) {
           _nomorWAC.text = m['wa']!;
+          if ((m['alamat'] ?? '').toString().isNotEmpty) {
+            _alamatC.text = '${m['alamat']}';
+          }
           break;
         }
       }
@@ -1348,6 +1436,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       for (final m in daftar) {
         if (m['wa'] == waKetik && (m['nama'] ?? '').isNotEmpty) {
           _pelangganC.text = m['nama']!;
+          if ((m['alamat'] ?? '').toString().isNotEmpty) {
+            _alamatC.text = '${m['alamat']}';
+          }
           break;
         }
       }
@@ -2462,6 +2553,458 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     _poPernahMPlus = true;
   }
 
+  // ============ FIX CPS (chat ini, point 6-7 + lingkaran hitam) ============
+  // CPS -> RIW draf -> 2 opsi (Edit PO / Buat PO), dan RIW -> PO dropdown.
+  // Semua baris yang masuk PO memakai item PO dengan bentuk yang SAMA
+  // seperti baris PO tersimpan: nama, harga, satuan, qty, step, jumlah,
+  // tipeHarga, chain, opPecah.
+
+  // Point 6: isi _cpsBaris ke steps (RIW) sebagai draf. Dipanggil dari
+  // Urai. Tidak membersihkan _cpsBaris (masih dipakai tombol PO).
+  void _cpsMasukRiw() {
+    for (final r in _cpsBaris) {
+      final nama = '${r['nama']}';
+      final qty = (r['qty'] as num?)?.toDouble() ?? 0;
+      final harga = (r['harga'] as num?)?.toDouble() ?? 0;
+      final jumlah = qty * harga;
+      steps.add({
+        'item':
+            '$nama : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}',
+        'rumus':
+            '$nama : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}',
+        'harga': harga,
+        'qty': qty,
+        'jumlah': jumlah,
+        // V17 (CPS): satuan ikut ke CEK supaya baris CEK
+        // tampil [ harga ] x [ qty ] [ satuan ] seperti
+        // form tambah barang. dariCps = asal baris ini.
+        'satuan': '${r['satuan'] ?? ''}',
+        'dariCps': true,
+        'chain': <Map<String, dynamic>>[],
+        'opPecah': 'x',
+      });
+    }
+    setState(() {
+      layar = formatHasil(totalCek);
+      ekspresi = 'Total CEK = ${formatHasil(totalCek)}';
+      _tombolKuningAktif = 'CEK';
+      _resetKeyboard();
+    });
+  }
+
+  // Baris CPS -> item PO (bentuk sama dengan baris PO tersimpan).
+  List<Map<String, dynamic>> _itemPoDariCps() {
+    return _cpsBaris.map((r) {
+      final nama = '${r['nama']}';
+      final qty = (r['qty'] as num?)?.toDouble() ?? 0;
+      final harga = (r['harga'] as num?)?.toDouble() ?? 0;
+      final jumlah = qty * harga;
+      return {
+        'nama': nama,
+        'harga': harga,
+        'satuan': '${r['satuan'] ?? ''}',
+        'qty': qty,
+        'step':
+            '$nama : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}',
+        'jumlah': jumlah,
+        'tipeHarga': 'SATUAN',
+        'chain': <Map<String, dynamic>>[],
+        'opPecah': 'x',
+      };
+    }).toList();
+  }
+
+  // Satu baris RIW (step) -> item PO. Chain ikut disalin supaya hasil
+  // step (dengan chain x / ÷ / + / - / POT) tidak hilang saat masuk PO.
+  List<Map<String, dynamic>> _itemPoDariStep(int i) {
+    if (i < 0 || i >= steps.length) return [];
+    final st = steps[i];
+    final nama = _namaDariStep(st);
+    final harga = ((st['harga'] as num?)?.toDouble() ?? 0);
+    final qty = ((st['qty'] as num?)?.toDouble() ?? 0);
+    final jumlah = ((st['jumlah'] as num?)?.toDouble() ?? qty * harga);
+    final chainStep = (st['chain'] as List?) ?? [];
+    return [
+      {
+        'nama': nama,
+        'harga': harga,
+        'satuan': '${st['satuan'] ?? ''}',
+        'qty': qty,
+        'step': '${st['rumus'] ?? st['item'] ?? ''}',
+        'jumlah': jumlah,
+        'tipeHarga': 'SATUAN',
+        'chain': chainStep
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList(),
+        'opPecah': st['opPecah'] ?? 'x',
+      }
+    ];
+  }
+
+  // Item PO -> bentuk DB (sama seperti mapping simpan PO yang sudah ada).
+  List<Map<String, dynamic>> _itemsDbDariPoItems(
+      List<Map<String, dynamic>> items) {
+    return items.map((m) {
+      final qty = ((m['qty'] as num?)?.toDouble() ?? 0);
+      final harga = ((m['harga'] as num?)?.toDouble() ?? 0);
+      final jumlah = ((m['jumlah'] as num?)?.toDouble() ?? qty * harga);
+      return {
+        'item':
+            "${m['nama']} : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}",
+        'rumus': m['step'] ?? '',
+        'namaBarang': m['nama'] ?? '',
+        'hargaAcuan': harga,
+        'satuanAngka': 1,
+        'opSatuan': 'x',
+        'harga': harga,
+        'qty': qty,
+        'jumlah': jumlah,
+        'satuan': m['satuan'] ?? '',
+        'chain': m['chain'] ?? [],
+      };
+    }).toList();
+  }
+
+  // Dialog pilih nomor PO untuk Edit PO. Null = batal / belum ada PO.
+  Future<int?> _pilihNomorPo() async {
+    if (_poTersimpan.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Belum ada PO tersimpan — pakai Buat PO.')));
+      return null;
+    }
+    return showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit PO — pilih nomor PO'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: _poTersimpan.length,
+            itemBuilder: (_, i) {
+              final pp = _poTersimpan[i];
+              return ListTile(
+                title: Text('${pp['nomor'] ?? ''}'),
+                subtitle: Text(
+                    '${pp['pelanggan'] ?? ''} • ${formatRupiah(((pp['total'] as num?)?.toDouble() ?? 0).round())}'),
+                onTap: () => Navigator.of(ctx).pop(i),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Batal')),
+        ],
+      ),
+    );
+  }
+
+  // Buat PO baru dari daftar item. Sama fungsinya seperti LS, iterasi
+  // M+, akhiri dengan = : nomor PO iterasi, PO tersimpan, panel PO
+  // terbuka di PO baru. False = gagal tulis DB (item tidak jadi PO).
+  Future<bool> _buatPoBaruDariItems(
+      List<Map<String, dynamic>> items) async {
+    if (items.isEmpty) return false;
+    // Nomor ini sudah ada di arsip -> anggap edit, jangan duplikat.
+    final idxAda =
+        _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor);
+    if (idxAda >= 0) return _tambahItemsKePo(idxAda, items);
+    final nomorInt = _poNomor;
+    final nomor = _nomorPO();
+    final tanggal = DateTime.now().toIso8601String();
+    final pelanggan = _pelangganC.text.trim().isEmpty
+        ? 'Tanpa Nama'
+        : _pelangganC.text.trim();
+    final nomorWA = _nomorWAC.text.trim();
+    final total = items.fold<double>(
+        0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
+    int? dbId;
+    try {
+      dbId = await _db.simpanPoBaru(
+        nomor: nomor,
+        tanggal: tanggal,
+        pelanggan: pelanggan,
+        nomorWA: nomorWA,
+        dicek: false,
+        total: total,
+        items: _itemsDbDariPoItems(items),
+      );
+    } catch (_) {
+      dbId = null;
+    }
+    if (dbId == null || !mounted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('GAGAL membuat PO — database tidak bisa ditulis.')));
+      }
+      return false;
+    }
+    setState(() {
+      _poTersimpan.add({
+        'nomorInt': nomorInt,
+        'nomor': nomor,
+        'tanggal': tanggal,
+        'pelanggan': pelanggan,
+        'items':
+            items.map((e) => Map<String, dynamic>.from(e)).toList(),
+        'total': total,
+        'dicek': false,
+        'nomorWA': nomorWA,
+        'dbId': dbId,
+      });
+      _poNomor = nomorInt + 1;
+      _poTerbukaIndex = _poTersimpan.length - 1;
+      _poRevisi = false;
+      poTerbuka = true;
+      _tombolKuningAktif = '';
+    });
+    try {
+      await PoHomescreenSync.simpan(_poTersimpan);
+    } catch (_) {}
+    if (pelanggan != 'Tanpa Nama') {
+      try {
+        await ref.read(customerProvider.notifier).tambah(Customer(
+              id: '',
+              namaOrang: pelanggan,
+              nomorWA: nomorWA,
+              alamat: _alamatC.text.trim(),
+            ));
+      } catch (_) {}
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PO $nomor dibuat.')));
+    return true;
+  }
+
+  // Tambahkan item ke PO tersimpan yang sudah ada (Edit PO).
+  // False = gagal tulis DB (item tidak ditambahkan).
+  Future<bool> _tambahItemsKePo(
+      int idx, List<Map<String, dynamic>> items) async {
+    if (idx < 0 || idx >= _poTersimpan.length || items.isEmpty) return false;
+    final po = _poTersimpan[idx];
+    final lama = (po['items'] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    lama.addAll(items.map((e) => Map<String, dynamic>.from(e)));
+    final total = lama.fold<double>(
+        0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
+    final dbId = po['dbId'] as int?;
+    var ok = false;
+    if (dbId != null) {
+      try {
+        await _db.updatePo(
+          id: dbId,
+          tanggal: '${po['tanggal'] ?? ''}',
+          pelanggan: '${po['pelanggan'] ?? ''}',
+          nomorWA: '${po['nomorWA'] ?? ''}',
+          dicek: po['dicek'] == true,
+          total: total,
+          items: _itemsDbDariPoItems(lama),
+        );
+        ok = true;
+      } catch (_) {
+        ok = false;
+      }
+    }
+    if (!ok || !mounted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('GAGAL menambahkan ke PO — database tidak bisa '
+                'ditulis.')));
+      }
+      return false;
+    }
+    setState(() {
+      po['items'] = lama;
+      po['total'] = total;
+      _poTerbukaIndex = idx;
+      _poRevisi = true;
+      poTerbuka = true;
+      _tombolKuningAktif = '';
+    });
+    try {
+      await PoHomescreenSync.simpan(_poTersimpan);
+    } catch (_) {}
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Baris ditambahkan ke PO ${po['nomor']}.')));
+    return true;
+  }
+
+  // CPS, lingkaran kuning: Edit PO — pilih nomor PO, tambahkan SEMUA
+  // baris CPS ke nomor PO yang di-tap. Berhasil -> CPS dibersihkan.
+  Future<void> _cpsEditPo() async {
+    final idx = await _pilihNomorPo();
+    if (idx == null) return;
+    final ok = await _tambahItemsKePo(idx, _itemPoDariCps());
+    if (ok && mounted) {
+      setState(() {
+        _cpsBaris = [];
+        _cpsTempelC.clear();
+      });
+    }
+  }
+
+  // CPS, lingkaran hijau: Buat PO — auto jadikan PO baru.
+  Future<void> _cpsBuatPoBaru() async {
+    final ok = await _buatPoBaruDariItems(_itemPoDariCps());
+    if (ok && mounted) {
+      setState(() {
+        _cpsBaris = [];
+        _cpsTempelC.clear();
+      });
+    }
+  }
+
+  // RIW dropdown -> Buat PO: baris RIW ini jadi PO baru.
+  Future<void> _riwBuatPoBaru(int i) async {
+    _commitBarisStep(i);
+    await _buatPoBaruDariItems(_itemPoDariStep(i));
+    _habisMPlus = true;
+    _poPernahMPlus = true;
+  }
+
+  // RIW dropdown -> Edit PO: pilih nomor PO, baris RIW ini ditambahkan.
+  Future<void> _riwEditPo(int i) async {
+    final idx = await _pilihNomorPo();
+    if (idx == null) return;
+    _commitBarisStep(i);
+    await _tambahItemsKePo(idx, _itemPoDariStep(i));
+    _habisMPlus = true;
+    _poPernahMPlus = true;
+  }
+
+  // Point 6: tap [Nama Barang] di baris RIW -> buka LS -> pilih barang
+  // -> pilih varian. Harga auto sinkron dengan varian yang dipilih,
+  // qty tetap, satuan ikut varian, chain step tetap (tidak dihapus).
+  // Persis seperti edit baris dari tambah barang: acuan LS ditulis ke
+  // _acuanDariLS + _pecahCtrls + _satuanBaseline, lalu commit.
+  Future<void> _pilihVarianUntukStep(int i) async {
+    if (i < 0 || i >= steps.length) return;
+    var query = '';
+    final barang = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          final q = query.toLowerCase();
+          final hasil = daftarBarang.where((b) {
+            if (q.isEmpty) return true;
+            return '${b['nama']}'.toLowerCase().contains(q) ||
+                '${b['kode']}'.toLowerCase().contains(q) ||
+                '${b['kategori']}'.toLowerCase().contains(q);
+          }).toList();
+          return AlertDialog(
+            title: const Text('Pilih barang (LS)'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'Cari kode / nama / kategori...',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (v) => setDialog(() => query = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: hasil.length,
+                      itemBuilder: (_, k) {
+                        final b = hasil[k];
+                        return ListTile(
+                          title: Text('${b['nama']}'),
+                          subtitle:
+                              Text('${b['kode']} • ${b['kategori'] ?? ''}'),
+                          onTap: () => Navigator.of(ctx).pop(b),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Batal')),
+            ],
+          );
+        },
+      ),
+    );
+    if (barang == null || !mounted) return;
+    final entri = _entriVarianLS(barang);
+    Map<String, dynamic>? pilihan;
+    if (entri.isNotEmpty) {
+      pilihan = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Pilih varian — ${barang['nama']}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: entri.length,
+              itemBuilder: (_, k) {
+                final e = entri[k];
+                return ListTile(
+                  title: Text('${e['varian'] ?? ''} • ${e['satuan'] ?? ''}'),
+                  subtitle: Text(
+                      'Harga ${formatRupiah(((e['hargaVarian'] as num?)?.toDouble() ?? 0).round())} • isi ${e['isi']}'),
+                  onTap: () => Navigator.of(ctx).pop(e),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Batal')),
+          ],
+        ),
+      );
+      if (pilihan == null) return;
+    }
+    _commitBarisStep(i);
+    setState(() {
+      final namaDasar = '${barang['nama'] ?? ''}';
+      final varian =
+          pilihan == null ? '' : '${pilihan['varian'] ?? ''}'.trim();
+      final namaBaru = varian.isEmpty ? namaDasar : '$namaDasar=>$varian';
+      final hargaVarian = pilihan == null
+          ? (double.tryParse('${barang['harga1'] ?? ''}'
+                  .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+              0)
+          : ((pilihan['hargaVarian'] as num?)?.toDouble() ?? 0);
+      final isi =
+          pilihan == null ? 0.0 : ((pilihan['isi'] as num?)?.toDouble() ?? 0);
+      final op = pilihan == null ? 'x' : '${pilihan['op'] ?? 'x'}';
+      final satuanBaru = pilihan == null
+          ? '${barang['satuan'] ?? ''}'
+          : '${pilihan['satuan'] ?? ''}';
+      _stepCtrls['$i-nama']?.text = namaBaru;
+      _stepCtrls['$i-harga']?.text = '${hargaVarian.round()}';
+      _stepCtrls['$i-satuan']?.text = satuanBaru;
+      if (hargaVarian > 0 && isi > 0) {
+        _acuanDariLS['step-$i'] = {
+          'hargaSatuan': hargaVarian,
+          'angkaSatuan': isi,
+          'op': op,
+        };
+        _opPecah['step-$i-op'] = op;
+        _pecahCtrls['step-$i-satuanHarga']?.text = '${hargaVarian.round()}';
+        _pecahCtrls['step-$i-unit']?.text =
+            isi % 1 == 0 ? '${isi.toInt()}' : '$isi';
+        _satuanBaseline['step-$i-satuanHarga'] = hargaVarian;
+      }
+    });
+    _commitBarisStep(i);
+  }
+
+
   Widget _panelCek() {
     if (_stepCtrls.length != steps.length * 5) _bangunStepCtrls();
     _syncChainCtrls();
@@ -3009,6 +3552,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                 cHarga: _stepCtrls['$i-harga']!,
                 cSatuan: _stepCtrls['$i-satuan']!,
                 cQty: _stepCtrls['$i-qty']!,
+                onTapNama: () => _pilihVarianUntukStep(i),
                 dicek: _stepTerpilih.contains(i),
                 onCek: () => setState(() {
                   if (_stepTerpilih.contains(i)) {
@@ -3023,10 +3567,35 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   _geserStateBarisSetelahHapus('step', i);
                   _bangunStepCtrls();
                 }),
+                // FIX CPS (chat ini, lingkaran hitam): tap ->PO muncul
+                // dropdown 2 opsi: Buat PO (PO baru) / Edit PO (pilih
+                // nomor PO, baris ini ditambahkan ke PO itu).
                 tombolExtra: Padding(
                   padding: const EdgeInsets.only(left: 4),
-                  child: ElevatedButton(
-                      onPressed: () => _logKePO(i), child: const Text('→ PO')),
+                  child: PopupMenuButton<String>(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.shade50,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.teal.shade200),
+                      ),
+                      child: const Text('→ PO',
+                          style: TextStyle(color: Colors.teal)),
+                    ),
+                    onSelected: (v) {
+                      if (v == 'buat') {
+                        _riwBuatPoBaru(i);
+                      } else {
+                        _riwEditPo(i);
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'buat', child: Text('Buat PO')),
+                      PopupMenuItem(value: 'edit', child: Text('Edit PO')),
+                    ],
+                  ),
                 ),
                 tampilChain: true,
                 chain: chainI,
@@ -3110,13 +3679,26 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           child: ElevatedButton.icon(
             icon: const Icon(Icons.auto_fix_high, size: 18),
             label: const Text('Urai jadi Baris'),
-            onPressed: () => setState(() {
-              _cpsBaris = _cpsTempelC.text
+            onPressed: () {
+              // FIX CPS (chat ini, point 6): Urai langsung auto-masuk RIW
+              // sebagai draf (steps). _cpsBaris TETAP disimpan untuk
+              // tombol Edit PO / Buat PO di bawah — tidak dibersihkan.
+              // Urai 2x dengan teks sama tidak ganda: dicek dulu.
+              final baru = _cpsTempelC.text
                   .split('\n')
                   .where((l) => l.trim().isNotEmpty)
                   .map(_parseSatuCPS)
                   .toList();
-            }),
+              final sama = baru.length == _cpsBaris.length &&
+                  baru.asMap().entries.every((e) =>
+                      '${e.value['nama']}' == '${_cpsBaris[e.key]['nama']}' &&
+                      e.value['qty'] == _cpsBaris[e.key]['qty'] &&
+                      e.value['harga'] == _cpsBaris[e.key]['harga']);
+              setState(() {
+                _cpsBaris = baru;
+              });
+              if (!sama) _cpsMasukRiw();
+            },
           ),
         ),
       ]),
@@ -3203,50 +3785,35 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           ),
         ),
       const SizedBox(height: 6),
-      SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          icon: const Icon(Icons.check, size: 18),
-          label: Text('Masukkan ${_cpsBaris.length} Baris ke CEK'),
-          onPressed: _cpsBaris.isEmpty
-              ? null
-              : () {
-                  for (final r in _cpsBaris) {
-                    final nama = '${r['nama']}';
-                    final qty = (r['qty'] as num?)?.toDouble() ?? 0;
-                    final harga = (r['harga'] as num?)?.toDouble() ?? 0;
-                    final jumlah = qty * harga;
-                    steps.add({
-                      'item':
-                          '$nama : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}',
-                      'rumus':
-                          '$nama : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}',
-                      'harga': harga,
-                      'qty': qty,
-                      'jumlah': jumlah,
-                      // V17 (CPS): satuan ikut ke CEK supaya baris CEK
-                      // tampil [ harga ] x [ qty ] [ satuan ] seperti
-                      // form tambah barang. dariCps = asal baris ini.
-                      'satuan': '${r['satuan'] ?? ''}',
-                      'dariCps': true,
-                      'chain': <Map<String, dynamic>>[],
-                      'opPecah': 'x',
-                    });
-                  }
-                  final n = _cpsBaris.length;
-                  setState(() {
-                    _cpsBaris = [];
-                    _cpsTempelC.clear();
-                    layar = formatHasil(totalCek);
-                    ekspresi = 'Total CEK = ${formatHasil(totalCek)}';
-                    _tombolKuningAktif = 'CEK';
-                    _resetKeyboard();
-                  });
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('$n baris masuk CEK.')));
-                },
+      Row(children: [
+        Expanded(
+          child: ElevatedButton.icon(
+            icon: const Icon(Icons.edit, size: 18),
+            label: const Text('Edit PO'),
+            // FIX CPS (chat ini, lingkaran kuning): pilih nomor PO,
+            // semua baris CPS ditambahkan ke nomor PO yang di-tap.
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.amber.shade600,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: _cpsBaris.isEmpty ? null : _cpsEditPo,
+          ),
         ),
-      ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: ElevatedButton.icon(
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Buat PO'),
+            // FIX CPS (chat ini, lingkaran hijau): auto jadikan PO baru,
+            // sama fungsinya seperti LS, iterasi M+, akhiri dengan =.
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.green.shade600,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: _cpsBaris.isEmpty ? null : _cpsBuatPoBaru,
+          ),
+        ),
+      ]),
     ]);
   }
 
@@ -3823,6 +4390,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   angka: true,
                   padat: true)),
         ]),
+        const SizedBox(height: 6),
+        // FIX CPS (chat ini, lingkaran biru): [alamat] — field ketiga.
+        // Label 'Alamat' jadi teks border atas seperti nama & WA,
+        // dan ikut sinkron 3 arah lewat listener.
+        _fieldBorderAtas(label: 'Alamat', padat: true, controller: _alamatC),
         ...[  // V12: baris chip selalu tampil untuk tombol besar +.
           const SizedBox(height: 6),
           SingleChildScrollView(
