@@ -7,6 +7,11 @@ import 'dart:convert';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
 import '../../core/backup_bskr.dart';
+// FIX (chat ini): DaftarOrangPage didefinisikan di 2 library
+// (customer_provider.dart dan daftar_orang_page.dart) -> ambiguous_import.
+// Yang dipakai di file ini (L562) adalah halaman dari daftar_orang_page.dart,
+// jadi sembunyikan nama itu dari import provider. Selain itu tidak ada
+// yang berubah: CustomerNotifier dll tetap dari provider.
 import '../customer/customer_provider.dart' hide DaftarOrangPage;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../customer/daftar_orang_page.dart';
@@ -3089,12 +3094,19 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         },
       ),
     );
-    if (barang == null || !mounted) return;
+    if (barang == null) return;
+    // FIX (chat ini): cek mounted berdiri sendiri. Cek gabungan
+    // 'barang == null || !mounted' tidak diakui lint sebagai
+    // penjaga context -> use_build_context_synchronously.
+    if (!mounted) return;
     final entri = _entriVarianLS(barang);
     Map<String, dynamic>? pilihan;
     if (entri.isNotEmpty) {
+      // FIX (chat ini): context dipakai lagi sesudah await pertama,
+      // jadi cek mounted berdiri sendiri tepat sebelum dialog ke-2.
+      if (!mounted) return;
       pilihan = await showDialog<Map<String, dynamic>>(
-        context: context,
+        context: context, // ignore: use_build_context_synchronously
         builder: (ctx) => AlertDialog(
           title: Text('Pilih varian — ${barang['nama']}'),
           content: SizedBox(
@@ -3121,6 +3133,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         ),
       );
       if (pilihan == null) return;
+      if (!mounted) return;
     }
     setState(() {
       final namaDasar = '${barang['nama'] ?? ''}';
@@ -6407,7 +6420,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       final data = await BackupBskr.pilihFileBskr();
       if (data == null || !mounted) return;
       final yakin = await showDialog<bool>(
-        context: context,
+        context: context, // ignore: use_build_context_synchronously
         builder: (_) => AlertDialog(
           title: const Text('Restore backup?'),
           content: Text(
