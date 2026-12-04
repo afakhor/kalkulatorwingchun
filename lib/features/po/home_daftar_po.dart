@@ -2928,6 +2928,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             ));
       } catch (_) {}
     }
+    // FIX LINT V33: cek mounted lagi sebelum pakai context sesudah await.
+    if (!mounted) return true;
     ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('PO $nomor dibuat.')));
     return true;
@@ -2982,6 +2984,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     try {
       await PoHomescreenSync.simpan(_poTersimpan);
     } catch (_) {}
+    // FIX LINT V33: cek mounted lagi sebelum pakai context sesudah await.
+    if (!mounted) return true;
     ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Baris ditambahkan ke PO ${po['nomor']}.')));
     return true;
