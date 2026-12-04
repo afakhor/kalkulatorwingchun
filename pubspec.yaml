@@ -9,6 +9,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: ^2.6.1
+  file_picker: ^8.1.0
   go_router: ^14.6.0
   hive: ^2.2.3
   hive_flutter: ^1.1.0
@@ -19,7 +20,7 @@ dependencies:
   google_fonts: ^6.2.1
   intl: ^0.20.2
   pdf: ^3.11.1
-  printing: ^5.14.2
+  path_provider: ^2.1.5
   share_plus: ^10.1.2
   url_launcher: ^6.3.1
   speech_to_text: ^7.0.0
@@ -28,19 +29,6 @@ dependencies:
   audioplayers: ^6.1.0
   sqflite: ^2.4.2
   path: ^1.9.1
-  path_provider: ^2.1.5
-
-# FIX BUILD APK - konflik image vs archive (dibuktikan 3x log build):
-# - image 4.13.1 butuh InputMemoryStream (hanya ada di archive 4.x)
-#   SEKALIGUS decodeLazy (sudah dihapus di archive 4.0.7 / 4.0.9).
-#   Jadi mengunci archive saja tidak pernah menang.
-# - image 4.5.4 sudah dimigrasikan ke archive 4.0 dan tidak manggil decodeLazy.
-# Kunci KEDUANYA: image 4.5.4 + archive 4.0.7. Jangan hapus blok ini sampai
-# pdf / image di-upgrade ke versi yang saling cocok. Setelah ganti ini,
-# hapus pubspec.lock lalu build lagi.
-dependency_overrides:
-  archive: 4.0.7
-  image: 4.5.4
 
 dev_dependencies:
   flutter_test:
