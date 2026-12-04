@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
+import '../../core/backup_bskr.dart';
 import '../customer/customer_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../customer/daftar_orang_page.dart';
@@ -4348,8 +4349,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
               ],
             ),
             child: Center(
-              child: Text(
-                label,
+              // BACKUP / RESTORE: kalau ada ikon, tampilkan ikon (bukan teks).
+              child: ikon != null
+                  ? Icon(ikon, color: fg ?? Colors.black, size: 26)
+                  : Text(
+                      label,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontSize: 15,
@@ -4645,7 +4649,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           child: Column(children: [
             Expanded(
               child: Row(children: [
-                tombol('AC', bg: Colors.blue.shade400, fg: Colors.white),
+                // BACKUP ganti AC: ikon backup, label BACKUP.
+                tombol('BACKUP', ikon: Icons.backup, bg: Colors.blue.shade400, fg: Colors.white),
                 tombol('MRT', bg: Colors.grey.shade400),
                 tombol('M-', bg: Colors.grey.shade400),
                 tombol('LS', bg: Colors.orange.shade100, besar: true),
@@ -4656,7 +4661,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             ),
             Expanded(
               child: Row(children: [
-                tombol('OFF', bg: Colors.blue.shade400, fg: Colors.white),
+                // RESTORE ganti OFF: ikon restore, label RESTORE.
+                tombol('RESTORE', ikon: Icons.settings_backup_restore, bg: Colors.blue.shade400, fg: Colors.white),
                 tombol('7'),
                 tombol('8'),
                 tombol('9'),
@@ -5656,38 +5662,89 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     return t;
   }
 
+  // ===== BACKUP / RESTORE .BSKR (tombol BACKUP ganti AC, RESTORE ganti OFF) =====
+  // Backup: ekspor semua data -> file .bskr -> lembar bagikan (WA / Drive / Files).
+  // Restore: pilih file .bskr -> konfirmasi -> ganti semua data -> muat ulang.
+  // _muatDariDB() di akhir sudah me-refresh UI + widget homescreen.
+  Future<void> _backupBskr() async {
+    try {
+      final ringkasan = await BackupBskr.eksporDanBagikan(_db);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Backup tersimpan: $ringkasan')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Backup gagal: $e')),
+      );
+    }
+  }
+
+  Future<void> _restoreBskr() async {
+    try {
+      final data = await BackupBskr.pilihFileBskr();
+      if (data == null || !mounted) return;
+      final yakin = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Restore backup?'),
+          content: Text(
+              'File ini berisi ${BackupBskr.ringkasan(data)}.\n\n'
+              'Restore akan MENGGANTI semua data yang ada sekarang dengan isi file backup. Lanjutkan?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Ya, Restore'),
+            ),
+          ],
+        ),
+      );
+      if (yakin != true || !mounted) return;
+      await BackupBskr.terapkanRestore(_db, data);
+      await _muatDariDB();
+      if (!mounted) return;
+      setState(() {
+        layar = '0';
+        ekspresi = '';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text('Restore berhasil: ${BackupBskr.ringkasan(data)}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Restore gagal: $e')),
+      );
+    }
+  }
+
   void pencet(String t) {
     if (_mrIndex >= 0 && t != 'MR' && t != 'M-' && t != 'MC' && t != 'MRT') {
       _mrIndex = -1;
     }
     HapticFeedback.lightImpact();
+    // BACKUP / RESTORE (ganti AC / OFF): bukan tombol kalkulator lagi,
+    // jadi ditangani di sini sebelum setState kalkulator berjalan.
+    if (t == 'BACKUP') {
+      _backupBskr();
+      return;
+    }
+    if (t == 'RESTORE') {
+      _restoreBskr();
+      return;
+    }
     setState(() {
       if (_potMenunggu && t != 'POT' && !(t.length == 1 && '0123456789.'.contains(t))) { _potMenunggu = false; _potPersenTeks = ''; } // keluar mode POT, hasil diskon tetap di layar
-      if (t == 'AC') {
-        layar = '0';
-        ekspresi = '';
-        akumulator = 0;
-        angka1 = 0;
-        opPending = '';
-        op = '';
-        entryBaru = true;
-        adaError = false;
-        lastOp = '';
-        lastAngka2 = 0;
-        adaQtyHitung = false;
-        qtyHitung = 1;
-        _qtyMPlus = null;
-        _hargaAcuanVarian = null;
-        _hargaLayarDiubah = false;
-      } else if (t == 'ON/C') {
+      if (t == 'ON/C') {
         layar = '0';
         entryBaru = true;
         adaError = false;
-        _hargaLayarDiubah = false;
-      } else if (t == 'OFF') {
-        layar = '0';
-        ekspresi = '';
-        entryBaru = true;
         _hargaLayarDiubah = false;
       } else if (t == 'PO') {
         _onTapTombolKuning('PO');
@@ -6698,7 +6755,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     });
   }
 
-  Widget tombol(String label, {Color? bg, Color? fg, bool besar = false}) {
+  Widget tombol(String label, {Color? bg, Color? fg, bool besar = false, IconData? ikon}) {
     final isDown = tombolDitekan == label && tekanTombol;
     final baseColor = bg ?? Colors.white;
     return Expanded(
