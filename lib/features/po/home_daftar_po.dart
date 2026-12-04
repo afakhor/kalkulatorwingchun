@@ -4349,11 +4349,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
               ],
             ),
             child: Center(
-              // BACKUP / RESTORE: kalau ada ikon, tampilkan ikon (bukan teks).
-              child: ikon != null
-                  ? Icon(ikon, color: fg ?? Colors.black, size: 26)
-                  : Text(
-                      label,
+              child: Text(
+                label,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontSize: 15,
@@ -6793,11 +6790,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                     ],
             ),
             child: Center(
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: besar ? 16 : 14,
+              // BACKUP / RESTORE: kalau ada ikon, tampilkan ikon (bukan teks).
+              // Tombol lain (ikon == null) tetap lewat jalur Text persis seperti dulu.
+              child: ikon != null
+                  ? Icon(ikon, color: fg ?? Colors.black, size: 26)
+                  : Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: besar ? 16 : 14,
                   fontWeight: FontWeight.w800,
                   color: fg ?? Colors.black,
                   letterSpacing: 0.3,
