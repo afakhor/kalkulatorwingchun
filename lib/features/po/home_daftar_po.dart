@@ -5545,8 +5545,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             ),
             Expanded(
               child: Row(children: [
-                // RESTORE ganti OFF: ikon restore, label RESTORE.
+                // RESTORE: kembalikan data dari .bskr. Dulu sempat ganti OFF,
+                // sekarang OFF sudah balik lagi di sebelahnya (tombol 📴).
                 tombol('RESTORE', ikon: Icons.settings_backup_restore, bg: Colors.blue.shade400, fg: Colors.white),
+                // FIX OFF (chat ini): tombol 📴, teks hitam latar putih (bukan orange).
+                // Fungsinya HANYA 1: tutup aplikasi, sama seperti OFF di kalkulator umum.
+                tombol('📴', bg: Colors.white, fg: Colors.black),
                 tombol('7'),
                 tombol('8'),
                 tombol('9'),
@@ -6632,14 +6636,22 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // FIX MR/MRT (chat ini): tombol lain = keluar dari mode info MRT.
     if (t != 'MRT') _mrtInfoAktif = false;
     HapticFeedback.lightImpact();
-    // BACKUP / RESTORE (ganti AC / OFF): bukan tombol kalkulator lagi,
-    // jadi ditangani di sini sebelum setState kalkulator berjalan.
+    // BACKUP / RESTORE: bukan tombol kalkulator lagi (AC dan OFF sekarang
+    // sudah balik jadi tombol sendiri), jadi ditangani di sini sebelum
+    // setState kalkulator berjalan.
     if (t == 'BACKUP') {
       _backupBskr();
       return;
     }
     if (t == 'RESTORE') {
       _restoreBskr();
+      return;
+    }
+    // FIX OFF (chat ini): tombol 📴 = tutup aplikasi saja.
+    // Sama seperti OFF di kalkulator umum. Tidak menghapus PO, step,
+    // memori, atau data apa pun — PO yang sudah tersimpan sudah aman di DB.
+    if (t == '📴') {
+      SystemNavigator.pop();
       return;
     }
     setState(() {
