@@ -3163,9 +3163,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       }
       // [Qty] sengaja tidak disentuh. Chain tidak disentuh.
     });
-    // Tidak ada commit khusus baris PO: _bacaBarisPO membaca ulang
-    // _poCtrls + _pecahCtrls + chain saat M+ / = / simpan, jadi
-    // penggantian ini langsung ikut ke jumlah & total PO.
+    // FIX (chat ini): commit supaya PoItem (model) ikut berubah, bukan
+    // cuma controller. Tanpa ini, _simpanSemuaKeDB (draf PO auto-save)
+    // menulis nama/harga LAMA dari PoItem -> hasil swap hilang kalau
+    // tutup aplikasi sebelum M+ / = / save. _simpanPO sendiri sudah
+    // benar karena membaca _poCtrls, tapi draf butuh model yang sinkron.
+    // _commitSemuaBarisPO tidak mengutak-atik kotak pecah ([Harga] /
+    // [Angka Satuan] tetap harga varian / isi) dan tidak mengubah chain.
+    _commitSemuaBarisPO();
   }
 
 
