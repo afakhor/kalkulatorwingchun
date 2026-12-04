@@ -3,20 +3,26 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// FIX GENERICS: file ini pernah rusak karena editor web memakan semua
+// <...> (generics) sampai hilang dari kode.
+// File ini ditulis ulang lengkap dengan generics dipulihkan.
+// JANGAN edit file ini lewat editor web — pakai Upload files.
 class PoHomescreenSync {
   static const _channel = MethodChannel('po_widget');
   static const _keyData = 'po_widget_data';
   static const _keyBuka = 'po_widget_buka_dbid';
   static const _keyAksi = 'po_widget_aksi';
 
-  static Future<void> simpan(List> poTersimpan) async {
+  static Future<void> simpan(
+      List<Map<String, dynamic>> poTersimpan) async {
     try {
-      final rows = >[];
+      final rows = <Map<String, dynamic>>[];
       var totalSemua = 0.0;
       var jumlahPo = 0;
 
       final daftar = poTersimpan.take(100).toList();
-      final perKastamer = <String, Map<String, List>>>{};
+      final perKastamer =
+          <String, Map<String, List<Map<String, dynamic>>>>{};
 
       for (final po in daftar) {
         final kastamer = ('${po['pelanggan'] ?? ''}').trim();
@@ -32,8 +38,10 @@ class PoHomescreenSync {
                 ? '${parsed.day.toString().padLeft(2, '0')}/${parsed.month.toString().padLeft(2, '0')}/${parsed.year}'
                 : tanggalMentah);
 
-        perKastamer.putIfAbsent(kunciKastamer, () => {});
-        perKastamer[kunciKastamer]!.putIfAbsent(kunciTanggal, () => []);
+        perKastamer.putIfAbsent(
+            kunciKastamer, () => <String, List<Map<String, dynamic>>>{});
+        perKastamer[kunciKastamer]!.putIfAbsent(
+            kunciTanggal, () => <Map<String, dynamic>>[]);
         perKastamer[kunciKastamer]![kunciTanggal]!.add(po);
       }
 
