@@ -119,7 +119,7 @@ class BackupBskr {
     for (final p in pelangganLama) {
       try {
         await db.hapusDataPelanggan(
-            id: '${p['id'] ?? ''}', namaOrang: '${p['namaOrang'] ?? ''}');
+            id: (p['id'] ?? '').toString(), namaOrang: (p['namaOrang'] ?? '').toString());
       } catch (_) {}
     }
     final pelangganBaru = (data['pelanggan'] as List?) ?? [];
