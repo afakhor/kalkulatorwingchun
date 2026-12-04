@@ -494,6 +494,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   int _modeKeyboard = 0;
   int _mrIndex = -1;
   bool _mrtTerbuka = false;
+  // FIX MR/MRT (chat ini): info layar MR/MRT.
+  // _mrtInfoAktif = layar lagi nampilin info PO (MRT).
+  // _mrDariPo = MR lagi jalan di baris PO (tap area luar kartu),
+  // bukan di step. Hanya layar, tidak mengubah baris / PO / step.
+  bool _mrtInfoAktif = false;
+  bool _mrDariPo = false;
   TextEditingController? _ctrlKeyboard;
   int _qwertyCaps = 1;
   final TextEditingController _lsCariC = TextEditingController();
@@ -948,6 +954,128 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     };
   }
 
+  // FIX MR/MRT (chat ini): jumlah baris yang lagi dijalani MR.
+  // Kalau _mrDariPo: baris PO. Kalau tidak: jalur lama _mrJumlahBaris.
+  int _mrJumlahBarisAktif() {
+    if (_mrDariPo) return ref.read(poProvider).items.length;
+    return _mrJumlahBaris();
+  }
+
+  // FIX MR/MRT (chat ini): baris yang lagi ditunjuk MR, lengkap dengan
+  // kunci 'nama'/'qty'/'harga'/'satuan' untuk teks bawah layar MR.
+  // Kunci tambahan ini hanya untuk tampilan — jumlah / simpan / hapus
+  // tetap pakai kunci lama ('jumlah'/'teks').
+  Map<String, dynamic> _mrBarisAktif() {
+    if (_mrDariPo) {
+      final po = ref.read(poProvider);
+      if (po.items.isEmpty) {
+        return {
+          'jumlah': 0.0,
+          'nama': '',
+          'qty': 0.0,
+          'harga': 0.0,
+          'satuan': 'pcs',
+          'teks': '',
+        };
+      }
+      final idx = _mrIndex.clamp(0, po.items.length - 1);
+      final it = po.items[idx];
+      final jmlPo = _jumlahBarisPo(idx);
+      return {
+        'jumlah': jmlPo,
+        'nama': it.namaBarang,
+        'qty': it.qty.toDouble(),
+        'harga': it.hargaSatuan.toDouble(),
+        'satuan': it.satuan,
+        'teks':
+            '${it.namaBarang} : ${formatHasil(it.qty.toDouble())} x ${formatRupiah(it.hargaSatuan)} = ${formatRupiah(jmlPo.round())}',
+      };
+    }
+    final n = _mrJumlahBaris();
+    if (n == 0) {
+      return {
+        'jumlah': 0.0,
+        'nama': '',
+        'qty': 0.0,
+        'harga': 0.0,
+        'satuan': 'pcs',
+        'teks': '',
+      };
+    }
+    final idx = _mrIndex.clamp(0, n - 1);
+    final b = _mrBaris(idx);
+    if (steps.isNotEmpty && idx >= 0 && idx < steps.length) {
+      final st = steps[idx];
+      final namaStep =
+          '${st['item'] ?? st['rumus'] ?? ''}'.split(':').first.trim();
+      return {
+        ...b,
+        'nama': namaStep,
+        'qty': ((st['qty'] as num?)?.toDouble() ?? 0),
+        'harga': ((st['harga'] as num?)?.toDouble() ?? 0),
+        'satuan': '${st['satuan'] ?? 'pcs'}',
+      };
+    }
+    return {
+      ...b,
+      'nama': '${b['teks'] ?? ''}'.split(':').first.trim(),
+      'qty': 0.0,
+      'harga': 0.0,
+      'satuan': 'pcs',
+    };
+  }
+
+  // FIX MR/MRT (chat ini): tap area LUAR kartu baris PO (lingkaran biru)
+  // = tampilkan info MR baris itu di layar kalkulator.
+  // Hanya layar — baris / PO / step tidak diubah.
+  void _tampilMrBarisPo(int i) {
+    final po = ref.read(poProvider);
+    if (i < 0 || i >= po.items.length) return;
+    setState(() {
+      _mrDariPo = true;
+      _mrtInfoAktif = false;
+      _mrtTerbuka = false;
+      _mrIndex = i;
+      final b = _mrBarisAktif();
+      layar = formatHasil((b['jumlah'] as num).toDouble());
+      ekspresi = "${b['nama']} • ${i + 1}/${po.items.length}";
+      entryBaru = true;
+    });
+  }
+
+  // FIX MR/MRT (chat ini): tap bar Total Jumlah (lingkaran hijau) =
+  // tampilkan info MRT (grand total + info PO) di layar kalkulator.
+  // Hanya layar — baris / PO / step tidak diubah.
+  void _tampilMrtPo() {
+    setState(() {
+      _mrtInfoAktif = true;
+      _mrtTerbuka = true;
+      _mrIndex = -1;
+      _mrDariPo = false;
+      layar = formatHasil(_totalGrandPo());
+      final nama = _pelangganC.text.trim().isEmpty
+          ? 'Tanpa Nama'
+          : _pelangganC.text.trim();
+      ekspresi = '${_nomorPO()} • $nama';
+      entryBaru = true;
+    });
+  }
+
+  // FIX MR/MRT (chat ini): grand total PO. PO yang terbuka = jumlah
+  // baris PO (kena chain). Kalau tidak ada baris PO = total step.
+  double _totalGrandPo() {
+    final po = ref.read(poProvider);
+    if (po.items.isNotEmpty) {
+      var t = 0.0;
+      for (var i = 0; i < po.items.length; i++) {
+        t += _jumlahBarisPo(i);
+      }
+      return t;
+    }
+    return steps.fold<double>(
+        0, (a, st) => a + (((st['jumlah'] as num?)?.toDouble() ?? 0)));
+  }
+
   Widget _stripMRT() {
     final totalStep = steps.fold<double>(
         0, (a, st) => a + (((st['jumlah'] as num?)?.toDouble() ?? 0)));
@@ -1115,8 +1243,16 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // FIX (chat ini): tap ikon di kiri baris -> LS pilih barang/varian.
     // null = kiri baris tetap Checkbox lama (CEK / RIW).
     VoidCallback? onTapIkonGantiBarang,
+    // FIX MR/MRT (chat ini): tap area LUAR kartu baris. null = tanpa tap
+    // luar (CEK / RIW). PO isi dengan _tampilMrBarisPo(i).
+    // Tap field / tombol di dalam kartu tetap menang (tidak tertelan),
+    // karena GestureDetector luar hanya kena tap di area kosong kartu.
+    VoidCallback? onTapLuar,
   }) {
-    return Container(
+    return GestureDetector(
+      onTap: onTapLuar,
+      behavior: HitTestBehavior.translucent,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -1361,6 +1497,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             );
           }),
         ],
+      ),
       ),
     );
   }
@@ -2791,7 +2928,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             ));
       } catch (_) {}
     }
-    ScaffoldMessenger.of(context).showSnackBar( // ignore: use_build_context_synchronously
+    ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('PO $nomor dibuat.')));
     return true;
   }
@@ -2845,7 +2982,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     try {
       await PoHomescreenSync.simpan(_poTersimpan);
     } catch (_) {}
-    ScaffoldMessenger.of(context).showSnackBar( // ignore: use_build_context_synchronously
+    ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Baris ditambahkan ke PO ${po['nomor']}.')));
     return true;
   }
@@ -3043,7 +3180,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     if (i < 0 || i >= n) return;
     var query = '';
     final barang = await showDialog<Map<String, dynamic>>(
-      context: context, // ignore: use_build_context_synchronously
+      context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialog) {
           final q = query.toLowerCase();
@@ -4732,6 +4869,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       dicek: false,
                       onTapIkonGantiBarang: () =>
                           _pilihVarianUntukPo(i),
+                      // FIX MR/MRT (chat ini): tap area luar kartu PO
+                      // (lingkaran biru) = info MR baris ini.
+                      onTapLuar: () => _tampilMrBarisPo(i),
                       onHapus: () => setState(() {
                         ref.read(poProvider.notifier).hapusItem(i);
                         _geserStateBarisSetelahHapus('po', i);
@@ -4820,16 +4960,21 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                 ),
         ),
         const SizedBox(height: 4),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-              color: const Color(0xFF0F766E),
-              borderRadius: BorderRadius.circular(8)),
-          child: Text(
-            'Total Jumlah: ${formatRupiah(total.round())}  |  $n baris',
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+        // FIX MR/MRT (chat ini): tap bar Total Jumlah (lingkaran hijau)
+        // = info MRT (grand total + info PO) di layar kalkulator.
+        GestureDetector(
+          onTap: _tampilMrtPo,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+                color: const Color(0xFF0F766E),
+                borderRadius: BorderRadius.circular(8)),
+            child: Text(
+              'Total Jumlah: ${formatRupiah(total.round())}  |  $n baris',
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+            ),
           ),
         ),
       ]),
@@ -5383,7 +5528,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           child: Column(children: [
             Expanded(
               child: Row(children: [
-                // BACKUP ganti AC: ikon backup, label BACKUP.
+                // BACKUP: simpan .bskr. Dulu sempat ganti AC, sekarang
+                // AC sudah balik lagi di baris bawah (sebelah ON/C).
                 tombol('BACKUP', ikon: Icons.backup, bg: Colors.blue.shade400, fg: Colors.white),
                 tombol('MRT', bg: Colors.grey.shade400),
                 tombol('M-', bg: Colors.grey.shade400),
@@ -5429,6 +5575,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             ),
             Expanded(
               child: Row(children: [
+                // FIX AC (chat ini): AC balik lagi, duduk sebelah ON/C
+                // seperti kalkulator fisik. BACKUP / RESTORE tetap ada.
+                tombol('AC', bg: Colors.red.shade400, fg: Colors.white),
                 tombol('ON/C', bg: Colors.blue.shade400, fg: Colors.white),
                 tombol('0'),
                 tombol('00'),
@@ -5718,6 +5867,20 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // Teks bawah layar: satuan + preview total baris PO yang di-tap.
   // Kalau tidak ada baris yang di-tap, tampilkan barang yang dipilih dari LS.
   String _teksBarisTapLayar() {
+    // FIX MR/MRT (chat ini): bawah layar ikut mode MR / MRT.
+    // MRT: WA • alamat. MR: qty satuan × harga. Tanpa label tambahan.
+    // Kosong = '-' supaya posisi layar tidak loncat.
+    if (_mrtInfoAktif) {
+      final wa = _nomorWAC.text.trim();
+      final al = _alamatC.text.trim();
+      return '${wa.isEmpty ? '-' : wa} • ${al.isEmpty ? '-' : al}';
+    }
+    if (_mrIndex >= 0 && _mrJumlahBarisAktif() > 0) {
+      final b = _mrBarisAktif();
+      final qtyB = (b['qty'] as num?)?.toDouble() ?? 0;
+      final hargaB = (b['harga'] as num?)?.toDouble() ?? 0;
+      return '${formatHasil(qtyB)} ${b['satuan']} × ${formatRupiah(hargaB.round())}';
+    }
     final idx = _barisPoTap();
     if (idx >= 0) {
       final satuan = (_poCtrls['$idx-satuan']?.text ?? '').trim();
@@ -6462,6 +6625,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     if (_mrIndex >= 0 && t != 'MR' && t != 'M-' && t != 'MC' && t != 'MRT') {
       _mrIndex = -1;
     }
+    // FIX MR/MRT (chat ini): tombol lain = keluar dari mode info MRT.
+    if (t != 'MRT') _mrtInfoAktif = false;
     HapticFeedback.lightImpact();
     // BACKUP / RESTORE (ganti AC / OFF): bukan tombol kalkulator lagi,
     // jadi ditangani di sini sebelum setState kalkulator berjalan.
@@ -6480,6 +6645,43 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         entryBaru = true;
         adaError = false;
         _hargaLayarDiubah = false;
+      } else if (t == 'AC') {
+        // FIX AC (chat ini): ALL CLEAR = bersihkan semua state hitungan
+        // kalkulator: angka di layar, ekspresi, operasi tertunda, hasil
+        // sementara (akumulator), ulangan '=' (lastOp/lastAngka2), error,
+        // POT yang lagi menunggu, memori kalkulator, dan info MR/MRT
+        // yang lagi tampil di layar.
+        // TIDAK disentuh: baris PO yang terbuka, step CEK, PO tersimpan,
+        // nama pelanggan, WA, alamat, daftar barang (LS).
+        // Bedanya dengan MC: MC menghapus memori + baris PO + step CEK.
+        // Bedanya dengan ON/C: ON/C hanya buang angka yang lagi diketik.
+        layar = '0';
+        ekspresi = '';
+        akumulator = 0;
+        lastOp = '';
+        opPending = '';
+        lastAngka2 = 0;
+        entryBaru = true;
+        adaError = false;
+        _hargaLayarDiubah = false;
+        memori = 0;
+        _potMenunggu = false;
+        _potModePlusMinus = false;
+        _potOp = '';
+        _potFinal = false;
+        _mrIndex = -1;
+        _mrDariPo = false;
+        _mrtTerbuka = false;
+        _mrtInfoAktif = false;
+        Future.microtask(() {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                    'AC: hitungan dibersihkan. Baris PO + step CEK tetap.')),
+            );
+          }
+        });
       } else if (t == 'PO') {
         _onTapTombolKuning('PO');
       } else if (t == 'LS') {
@@ -6741,28 +6943,52 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           });
         }
       } else if (t == 'MRT') {
-        final totalStep = steps.fold<double>(
-            0, (a, st) => a + (((st['jumlah'] as num?)?.toDouble() ?? 0)));
+        // FIX MR/MRT (chat ini): tap MRT = grand total PO + info PO.
+        // Layar: atas = No. PO • pembeli, tengah = grand total,
+        // bawah = WA • alamat (lihat _teksBarisTapLayar).
+        // Tanpa label atas/tengah/bawah. Tap lagi = tutup info MRT.
         _mrtTerbuka = !_mrtTerbuka;
-        layar = formatHasil(totalStep);
-        ekspresi = 'MRT = total ${steps.length} step';
+        _mrtInfoAktif = _mrtTerbuka;
+        if (_mrtTerbuka) {
+          _mrIndex = -1;
+          _mrDariPo = false;
+          layar = formatHasil(_totalGrandPo());
+          final namaMrt = _pelangganC.text.trim().isEmpty
+              ? 'Tanpa Nama'
+              : _pelangganC.text.trim();
+          ekspresi = '${_nomorPO()} • $namaMrt';
+        } else {
+          layar = '0';
+          ekspresi = '';
+        }
         entryBaru = true;
       } else if (t == 'MR') {
-        final nMR = _mrJumlahBaris();
+        // FIX MR/MRT (chat ini): tap MR jalan per baris. Kalau MR
+        // datang dari tap kartu PO (_mrDariPo) jalannya di baris PO,
+        // kalau tidak jalur lama (step / baris PO).
+        // Layar: atas = nama • posisi, tengah = total sebaris,
+        // bawah = qty satuan × harga (lihat _teksBarisTapLayar).
+        // Tanpa label atas/tengah/bawah.
+        var nMR = _mrJumlahBarisAktif();
+        if (nMR == 0 && _mrDariPo) {
+          _mrDariPo = false;
+          nMR = _mrJumlahBaris();
+        }
         if (nMR == 0) {
           _mrIndex = -1;
           layar = '0';
           ekspresi = 'MR: tidak ada baris M+.';
           entryBaru = true;
         } else {
+          _mrtInfoAktif = false;
           if (_mrIndex < 0) {
             _mrIndex = 0;
           } else {
             _mrIndex = (_mrIndex + 1) % nMR;
           }
-          final bMR = _mrBaris(_mrIndex);
-          layar = formatHasil(bMR['jumlah'] as double);
-          ekspresi = "MR ${_mrIndex + 1}/$nMR • ${bMR['teks']}";
+          final bMR = _mrBarisAktif();
+          layar = formatHasil((bMR['jumlah'] as num).toDouble());
+          ekspresi = "${bMR['nama']} • ${_mrIndex + 1}/$nMR";
           entryBaru = true;
         }
       } else if (t == 'MC') {
@@ -6771,6 +6997,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         memori = 0;
         _mrIndex = -1;
         _mrtTerbuka = false;
+        // FIX MR/MRT (chat ini): MC = MR balik ke baris 1 + info MRT tutup.
+        _mrtInfoAktif = false;
+        _mrDariPo = false;
         _tulisUlangPO([]);
         steps.clear();
         _stepTerpilih.clear();
