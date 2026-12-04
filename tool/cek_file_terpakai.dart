@@ -8,6 +8,15 @@
 // File yang terjangkau dari titik masuk = TERPAKAI.
 // File yang tidak terjangkau = TIDAK TERPAKAI (kandidat hapus).
 //
+// + 2 SEKSI KURASI (tidak dihitung dari graf, tapi dari daftar inti yang
+//   sudah disepakati untuk kalkulator + homescreen widget):
+//   - FILE INTI lib/: daftar inti dikurasi, dicek ada/tidak di disk dan
+//     terdeteksi terpakai/tidak. Kalau file inti TIDAK terdeteksi terpakai,
+//     itu peringatan — JANGAN langsung hapus, cek import-nya dulu.
+//   - FILE android/ PEMBUAT HOMESCREEN WIDGET: hanya file pembuat widget,
+//     BUKAN file android bawaan (AndroidManifest, build.gradle, dll).
+//     Dicek ada/tidak di disk.
+//
 // Script ini HANYA menampilkan ikhtisar, TIDAK menghapus file apa-apa,
 // dan TIDAK membuat CI gagal (exit 0 walau ada file tidak terpakai).
 // Kalau mau CI gagal bila ada file tidak terpakai, ubah
@@ -16,6 +25,57 @@
 import 'dart:io';
 
 const _gagalBilaAdaSampah = false;
+
+// ---------------------------------------------------------------------------
+// DAFTAR KURASI — file inti kalkulator + homescreen widget.
+// Diubah hanya kalau struktur file inti berubah.
+// ---------------------------------------------------------------------------
+
+// lib/ inti: terjangkau dari lib/main.dart (lihat tabel di bawah).
+const _libInti = [
+  'lib/main.dart', // Entry point
+  'lib/core/theme.dart', // Tema
+  'lib/core/router.dart', // Rute ke halaman
+  'lib/core/formatter.dart', // Format Rupiah backtick
+  'lib/core/po_database.dart', // Database PO
+  'lib/core/backup_bskr.dart', // Backup/restore .bskr
+  'lib/features/po/home_daftar_po.dart', // Kalkulator + daftar PO (V34)
+  'lib/features/po/po_models.dart', // Model PO
+  'lib/features/po/po_provider.dart', // State PO
+  'lib/features/po/parse_cepat.dart', // Parse CPS
+  'lib/features/po/input_po_page.dart', // Halaman input PO
+  'lib/features/po/detail_po_page.dart', // Halaman detail PO
+  'lib/features/customer/customer_provider.dart', // Data pelanggan + WA
+  'lib/features/customer/daftar_orang_page.dart', // Daftar orang
+  'lib/features/nota/nota_pdf.dart', // PDF nota
+  'lib/features/nota/nota_preview.dart', // Preview nota
+  'lib/features/calculator/po_calculator.dart', // Mesin hitung (ditarik nota + po_provider)
+];
+
+// Hasil generate build_runner — jangan edit manual, dibuat ulang CI.
+const _libHasilGenerate = [
+  'lib/features/po/po_models.freezed.dart',
+  'lib/features/po/po_models.g.dart',
+];
+
+// android/ inti: HANYA file pembuat homescreen widget.
+// MainActivity.kt masuk daftar hanya untuk bagian patch-nya:
+// onNewIntent + MethodChannel po_widget_tap (penerus tap widget ke Flutter).
+// strings.xml masuk daftar hanya untuk 1 string: deskripsi_widget_po.
+const _androidWidget = [
+  'android/app/src/main/kotlin/com/example/kalkulator_po/PoWidgetProvider.kt', // Otak widget
+  'android/app/src/main/kotlin/com/example/kalkulator_po/MainActivity.kt', // Patch po_widget_tap
+  'android/app/src/main/res/layout/po_widget_layout.xml', // Layout utama widget
+  'android/app/src/main/res/layout/po_widget_row_kastamer.xml', // Baris folder kastamer
+  'android/app/src/main/res/layout/po_widget_row_tanggal.xml', // Baris folder tanggal
+  'android/app/src/main/res/layout/po_widget_row_po.xml', // Baris PO
+  'android/app/src/main/res/xml/po_widget_info.xml', // Info widget (Arsip PO)
+  'android/app/src/main/res/values/strings.xml', // Hanya string deskripsi_widget_po
+  'android/app/src/main/res/drawable/ic_po_cek_off.xml', // Ikon cek mati
+  'android/app/src/main/res/drawable/ic_po_cek_on.xml', // Ikon cek hidup
+  'android/app/src/main/res/drawable/ic_folder_biru.xml', // Ikon folder biru
+  'android/app/src/main/res/drawable/ic_folder_kuning.xml', // Ikon folder kuning
+];
 
 // Normalisasi path jadi bentuk folder/file.dart (buang ./ dan ../).
 String _norm(String p) {
@@ -148,5 +208,49 @@ void main() {
     }
     print('');
   }
+
+  // 6. SEKSI KURASI — FILE INTI lib/ (daftar inti, bukan hasil graf).
+  print('--- FILE INTI lib/ (kurasi, ${ _libInti.length} file) ---');
+  print('    File inti yang HILANG dari disk atau TIDAK terdeteksi terpakai');
+  print('    = peringatan, JANGAN langsung hapus — cek import-nya dulu.');
+  var intiHilang = 0;
+  var intiTakTerdeteksi = 0;
+  for (final f in _libInti) {
+    final ada = File(f).existsSync();
+    final kedeteksi = terpakai.contains(f);
+    if (!ada) intiHilang++;
+    if (ada && !kedeteksi) intiTakTerdeteksi++;
+    final status = !ada
+        ? '❌ HILANG dari disk'
+        : kedeteksi
+            ? '✅ ada + terdeteksi terpakai'
+            : '⚠️ ada tapi TIDAK terdeteksi terpakai (cek import!)';
+    print('  $status — $f');
+  }
+  print('    Hasil generate build_runner (${_libHasilGenerate.length} file, jangan edit manual):');
+  for (final f in _libHasilGenerate) {
+    final ada = File(f).existsSync();
+    print('  ${ada ? "✅ ada" : "⚠️ belum ada (dibuat build_runner di CI)"} — $f');
+  }
+  print('');
+
+  // 7. SEKSI KURASI — FILE android/ PEMBUAT HOMESCREEN WIDGET.
+  print('--- FILE android/ PEMBUAT HOMESCREEN WIDGET (kurasi, ${_androidWidget.length} file) ---');
+  print('    Hanya file pembuat widget — BUKAN file android bawaan');
+  print('    (AndroidManifest, build.gradle, styles.xml, mipmap, dll).');
+  var widgetHilang = 0;
+  for (final f in _androidWidget) {
+    final ada = File(f).existsSync();
+    if (!ada) widgetHilang++;
+    print('  ${ada ? "✅ ada" : "❌ HILANG"} — $f');
+  }
+  print('');
+
+  // 8. Ringkasan akhir.
+  print('==================================================');
+  print('RINGKASAN: terpakai ${terpakaiUrut.length} | tidak terpakai ${tidakTerpakai.length} | '
+      'inti lib hilang $intiHilang | inti lib tak terdeteksi $intiTakTerdeteksi | '
+      'widget android hilang $widgetHilang');
+  print('==================================================');
   if (tidakTerpakai.isNotEmpty && _gagalBilaAdaSampah) exit(1);
 }
