@@ -42,3 +42,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+# FIX BUILD 04 Des 2026: image 4.11.0 memanggil ZLibDecoder().decodeLazy
+# yang sudah tidak ada di archive 4.0.9 -> build gagal di png_decoder.dart.
+# Kunci archive ke 4.0.7 (versi yang masih punya decodeLazy) sampai
+# image / archive merilis pasangan yang cocok. Bukan downgrade logika app.
+dependency_overrides:
+  archive: 4.0.7
