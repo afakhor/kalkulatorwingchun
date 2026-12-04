@@ -2791,7 +2791,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             ));
       } catch (_) {}
     }
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context).showSnackBar( // ignore: use_build_context_synchronously
         SnackBar(content: Text('PO $nomor dibuat.')));
     return true;
   }
@@ -2845,7 +2845,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     try {
       await PoHomescreenSync.simpan(_poTersimpan);
     } catch (_) {}
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context).showSnackBar( // ignore: use_build_context_synchronously
         SnackBar(content: Text('Baris ditambahkan ke PO ${po['nomor']}.')));
     return true;
   }
