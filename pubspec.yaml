@@ -43,11 +43,13 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-# FIX BUILD 04 Des 2026 (terbukti 3x CI): image 4.11.0 / 4.13.1 memanggil
-# ZLibDecoder().decodeLazy, tapi archive 4.0.7 DAN 4.0.9 sama-sama tidak
-# punya method itu -> build selalu gagal di png_decoder.dart / _inflate.dart.
-# decodeLazy adalah API lini archive 3.x, jadi kunci archive ke 3.6.1.
-# Satu-satunya pemakai archive di proyek ini adalah image (lewat pdf),
-# jadi penguncian ini tidak mengganggu package lain.
+# FIX BUILD 04 Des 2026 (terbukti 4x CI):
+# - archive 4.0.7 & 4.0.9: punya InputMemoryStream, TIDAK punya decodeLazy.
+# - archive 3.6.1: tidak punya keduanya.
+# - image 4.11.0 / 4.13.1 butuh keduanya.
+# Jadi archive yang dibutuhkan adalah 4.x yang LEBIH BARU dari 4.0.9,
+# tempat decodeLazy ditambahkan kembali. Rentang ^4.0.10 membiarkan pub
+# mengambil 4.0.10 / 4.1.x / yang terbaru di lini 4.x.
+# Satu-satunya pemakai archive di proyek ini adalah image (lewat pdf).
 dependency_overrides:
-  archive: 3.6.1
+  archive: ^4.0.10
