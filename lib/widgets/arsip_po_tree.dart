@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+// FIX GENERICS: file ini pernah rusak karena editor web memakan semua
+// <...> (generics) sampai hilang dari kode.
+// File ini ditulis ulang lengkap dengan generics dipulihkan.
+// JANGAN edit file ini lewat editor web — pakai Upload files.
 class ArsipPoTree extends StatefulWidget {
   const ArsipPoTree({
     super.key,
@@ -14,14 +18,14 @@ class ArsipPoTree extends StatefulWidget {
     this.judul = 'Arsip PO',
   });
 
-  final List> daftarPo;
-  final ValueChanged> onEdit;
-  final ValueChanged> onPreview;
-  final ValueChanged> onShare;
+  final List<Map<String, dynamic>> daftarPo;
+  final ValueChanged<Map<String, dynamic>> onEdit;
+  final ValueChanged<Map<String, dynamic>> onPreview;
+  final ValueChanged<Map<String, dynamic>> onShare;
   final VoidCallback? onRefresh;
   final VoidCallback? onTambahPo;
-  final ValueChanged>? onHapus;
-  final ValueChanged>? onToggleCek;
+  final ValueChanged<Map<String, dynamic>>? onHapus;
+  final ValueChanged<Map<String, dynamic>>? onToggleCek;
   final String judul;
 
   @override
@@ -61,14 +65,15 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
     return tanggal.isEmpty ? 'Tanpa Tanggal' : tanggal;
   }
 
-  Map<String, Map<String, List>>> _kelompokkan(
-      List> daftar) {
-    final hasil = <String, Map<String, List>>>{};
+  Map<String, Map<String, List<Map<String, dynamic>>>> _kelompokkan(
+      List<Map<String, dynamic>> daftar) {
+    final hasil = <String, Map<String, List<Map<String, dynamic>>>>{};
     for (final po in daftar) {
       final kunciK = _kunciKastamer(po);
       final kunciT = _kunciTanggal(po);
-      hasil.putIfAbsent(kunciK, () => <String, List>>{});
-      hasil[kunciK]!.putIfAbsent(kunciT, () => >[]);
+      hasil.putIfAbsent(
+          kunciK, () => <String, List<Map<String, dynamic>>>{});
+      hasil[kunciK]!.putIfAbsent(kunciT, () => <Map<String, dynamic>>[]);
       hasil[kunciK]![kunciT]!.add(po);
     }
     return hasil;
@@ -77,7 +82,8 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
   bool _kenaCari(Map<String, dynamic> po) {
     if (_cari.isEmpty) return true;
     final labelArsip = _kunciKastamer(po);
-    final hay = '$labelArsip ${po['nomor'] ?? ''} ${po['tanggal'] ?? ''}'.toLowerCase();
+    final hay =
+        '$labelArsip ${po['nomor'] ?? ''} ${po['tanggal'] ?? ''}'.toLowerCase();
     return hay.contains(_cari);
   }
 
@@ -102,7 +108,8 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
                 Expanded(
                   child: Text(
                     widget.judul,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                 ),
                 if (widget.onRefresh != null)
@@ -116,12 +123,14 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
                     onTap: widget.onTambahPo,
                     borderRadius: BorderRadius.circular(20),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         color: const Color(0xFF9A5B13),
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: const Icon(Icons.add, color: Colors.white, size: 20),
+                      child: const Icon(Icons.add,
+                          color: Colors.white, size: 20),
                     ),
                   ),
               ],
@@ -135,7 +144,8 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
                 hintText: 'Cari kastamer / nomor PO / tanggal...',
                 prefixIcon: Icon(Icons.search, size: 20),
                 isDense: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12))),
               ),
               onChanged: (v) => setState(() => _cari = v.trim().toLowerCase()),
             ),
@@ -156,7 +166,8 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
           if (tersaring.isEmpty)
             const Padding(
               padding: EdgeInsets.all(24),
-              child: Text('Belum ada PO tersimpan.', style: TextStyle(color: Colors.grey)),
+              child: Text('Belum ada PO tersimpan.',
+                  style: TextStyle(color: Colors.grey)),
             )
           else
             Flexible(
@@ -174,15 +185,18 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
   }
 
   Widget _folderKastamer(
-      String kastamer, Map<String, List>> perTanggal) {
+      String kastamer, Map<String, List<Map<String, dynamic>>> perTanggal) {
     final jumlahPo = perTanggal.values.fold<int>(0, (a, l) => a + l.length);
     final total = perTanggal.values
         .expand((l) => l)
-        .fold<double>(0, (a, po) => a + ((po['total'] as num?)?.toDouble() ?? 0));
+        .fold<double>(
+            0, (a, po) => a + ((po['total'] as num?)?.toDouble() ?? 0));
     return ExpansionTile(
       leading: const Icon(Icons.folder, color: Color(0xFF9A5B13)),
-      title: Text(kastamer, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text('${perTanggal.length} tanggal • $jumlahPo PO • ${_rupiah(total)}'),
+      title:
+          Text(kastamer, style: const TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: Text(
+          '${perTanggal.length} tanggal • $jumlahPo PO • ${_rupiah(total)}'),
       children: [
         for (final entriTanggal in perTanggal.entries)
           _folderTanggal(entriTanggal.key, entriTanggal.value),
@@ -190,13 +204,15 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
     );
   }
 
-  Widget _folderTanggal(String tanggal, List> daftarPo) {
+  Widget _folderTanggal(
+      String tanggal, List<Map<String, dynamic>> daftarPo) {
     final total = daftarPo.fold<double>(
         0, (a, po) => a + ((po['total'] as num?)?.toDouble() ?? 0));
     return Padding(
       padding: const EdgeInsets.only(left: 12),
       child: ExpansionTile(
-        leading: const Icon(Icons.calendar_today, size: 20, color: Colors.teal),
+        leading:
+            const Icon(Icons.calendar_today, size: 20, color: Colors.teal),
         title: Text(tanggal),
         subtitle: Text('${daftarPo.length} PO • ${_rupiah(total)}'),
         children: [
@@ -225,7 +241,9 @@ class _ArsipPoTreeState extends State<ArsipPoTree> {
             dicek ? Icons.check_circle : Icons.radio_button_unchecked,
             color: dicek ? Colors.green : Colors.grey,
           ),
-          onPressed: widget.onToggleCek != null ? () => widget.onToggleCek!(po) : null,
+          onPressed: widget.onToggleCek != null
+              ? () => widget.onToggleCek!(po)
+              : null,
         ),
         title: Text(nomor.isEmpty ? '(tanpa nomor)' : nomor,
             style: const TextStyle(fontWeight: FontWeight.bold)),
