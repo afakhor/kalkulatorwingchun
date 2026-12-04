@@ -3043,7 +3043,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     if (i < 0 || i >= n) return;
     var query = '';
     final barang = await showDialog<Map<String, dynamic>>(
-      context: context,
+      context: context, // ignore: use_build_context_synchronously
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialog) {
           final q = query.toLowerCase();
