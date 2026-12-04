@@ -552,7 +552,6 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   final Map<int, List<Map<String, dynamic>>> _poChain = {};
   Map<int, String> _tipeHargaPO = {};
   Map<int, String> _tipeHargaStep = {};
-  Set<int> _poTerpilih = {};
   final Set<int> _stepTerpilih = {};
   String? _tagKeyboardAktif;
   bool _diFormTambahBarang = false;
@@ -1093,7 +1092,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     required TextEditingController cSatuan,
     required TextEditingController cQty,
     required bool dicek,
-    required VoidCallback onCek,
+    // FIX (chat ini): onCek opsional — PO tidak lagi punya checkbox,
+    // jadi PO tidak kirim onCek. CEK / RIW tetap kirim seperti lama.
+    VoidCallback? onCek,
     required VoidCallback onHapus,
     Widget? tombolExtra,
     bool tampilChain = false,
@@ -1106,6 +1107,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // FIX CPS (chat ini, point 6): tap [Nama Barang] -> LS pilih varian.
     // null = tap nama tetap buka keyboard (CEK / PO).
     VoidCallback? onTapNama,
+    // FIX (chat ini): tap ikon di kiri baris -> LS pilih barang/varian.
+    // null = kiri baris tetap Checkbox lama (CEK / RIW).
+    VoidCallback? onTapIkonGantiBarang,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1123,7 +1127,20 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           Row(children: [
             SizedBox(
                 width: 36,
-                child: Checkbox(value: dicek, onChanged: (_) => onCek())),
+                // FIX (chat ini): baris PO tidak lagi pakai Checkbox
+                // _poTerpilih. Di tempat checkbox lama tampil ikon
+                // ganti barang (swap) -> tap buka LS pilih barang/varian.
+                // Baris CEK / RIW tetap Checkbox seperti lama.
+                child: onTapIkonGantiBarang != null
+                    ? InkWell(
+                        onTap: onTapIkonGantiBarang,
+                        borderRadius: BorderRadius.circular(18),
+                        child: const Icon(Icons.swap_horiz,
+                            color: Colors.teal, size: 26),
+                      )
+                    : Checkbox(
+                        value: dicek,
+                        onChanged: (_) => onCek?.call())),
             Expanded(
               child: _fieldBorderAtas(
                   label: 'Nama Barang',
@@ -2159,8 +2176,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _habisMPlus = false;
       _poPernahMPlus = false;
       _poDicek = false;
-      _poTerpilih = {};
-      var maxNomor = 0;
+        var maxNomor = 0;
       for (final pp in _poTersimpan) {
         final n = (pp['nomorInt'] as num?)?.toInt() ?? 0;
         if (n > maxNomor) maxNomor = n;
@@ -2288,8 +2304,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       // _poDicek tidak dimuat di sini, jadi badge 'Sudah dicek' dan
       // ikon centang tidak pernah mengikuti PO yang dipilih pagination.
       _poDicek = (po['dicek'] as bool?) ?? false;
-      _poTerpilih = {};
-      poTerbuka = true;
+        poTerbuka = true;
     });
   }
 
@@ -2480,8 +2495,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         _poNomor++;
       }
       _tulisUlangPO([]);
-      _poTerpilih = {};
-      _pelangganC.clear();
+        _pelangganC.clear();
       _nomorWAC.clear();
       _poDicek = false;
       _poRevisi = false;
@@ -2539,8 +2553,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _tambahKePoIndex = -1;
       _habisMPlus = false;
       _poPernahMPlus = false;
-      _poTerpilih = {};
-      _tombolKuningAktif = '';
+        _tombolKuningAktif = '';
       poTerbuka = true;
       _resetKeyboard();
     });
@@ -3002,6 +3015,157 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       }
     });
     _commitBarisStep(i);
+  }
+
+  // FIX (chat ini, lingkaran biru -> lingkaran hijau): tap IKON ganti
+  // barang di kiri baris PO -> buka LS -> pilih nama barang -> pilih
+  // varian/satuan tambahBarang -> baris PO ini diganti sesuai varian:
+  //
+  //   [Nama Barang]  = NamaBarang=>varian
+  //   [Harga]        = harga varian (pecah satuanHarga)
+  //   [Angka Satuan] = isi varian (pecah unit)
+  //   [Satuan]       = satuan varian
+  //   harga acuan    = _acuanDariOp(harga varian, isi, op) — inilah
+  //                    harga baris yang dipakai _bacaBarisPO untuk
+  //                    jumlah = harga x qty x chain.
+  //
+  // Yang SENGAJA TIDAK diganti: [Qty] (itu jumlah pesanan, bukan isi
+  // varian) dan chain step (x / ÷ / + / - / POT tetap menempel).
+  // Baris PO tidak lagi punya checkbox _poTerpilih — fungsinya sudah
+  // diganti ikon ini. CEK / RIW tidak disentuh (tetap checkbox).
+  Future<void> _pilihVarianUntukPo(int i) async {
+    final n = ref.read(poProvider).items.length;
+    if (i < 0 || i >= n) return;
+    var query = '';
+    final barang = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          final q = query.toLowerCase();
+          final hasil = daftarBarang.where((b) {
+            if (q.isEmpty) return true;
+            return '${b['nama']}'.toLowerCase().contains(q) ||
+                '${b['kode']}'.toLowerCase().contains(q) ||
+                '${b['kategori']}'.toLowerCase().contains(q);
+          }).toList();
+          return AlertDialog(
+            title: const Text('Pilih barang (LS)'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'Cari kode / nama / kategori...',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (v) => setDialog(() => query = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: hasil.length,
+                      itemBuilder: (_, k) {
+                        final b = hasil[k];
+                        return ListTile(
+                          title: Text('${b['nama']}'),
+                          subtitle:
+                              Text('${b['kode']} • ${b['kategori'] ?? ''}'),
+                          onTap: () => Navigator.of(ctx).pop(b),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Batal')),
+            ],
+          );
+        },
+      ),
+    );
+    if (barang == null || !mounted) return;
+    final entri = _entriVarianLS(barang);
+    Map<String, dynamic>? pilihan;
+    if (entri.isNotEmpty) {
+      pilihan = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Pilih varian — ${barang['nama']}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: entri.length,
+              itemBuilder: (_, k) {
+                final e = entri[k];
+                return ListTile(
+                  title: Text('${e['varian'] ?? ''} • ${e['satuan'] ?? ''}'),
+                  subtitle: Text(
+                      'Harga ${formatRupiah(((e['hargaVarian'] as num?)?.toDouble() ?? 0).round())} • isi ${e['isi']}'),
+                  onTap: () => Navigator.of(ctx).pop(e),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Batal')),
+          ],
+        ),
+      );
+      if (pilihan == null) return;
+    }
+    setState(() {
+      final namaDasar = '${barang['nama'] ?? ''}';
+      final varian =
+          pilihan == null ? '' : '${pilihan['varian'] ?? ''}'.trim();
+      final namaBaru = varian.isEmpty ? namaDasar : '$namaDasar=>$varian';
+      final hargaVarian = pilihan == null
+          ? (double.tryParse('${barang['harga1'] ?? ''}'
+                  .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+              0)
+          : ((pilihan['hargaVarian'] as num?)?.toDouble() ?? 0);
+      final isi =
+          pilihan == null ? 0.0 : ((pilihan['isi'] as num?)?.toDouble() ?? 0);
+      final op = pilihan == null ? 'x' : '${pilihan['op'] ?? 'x'}';
+      final satuanBaru = pilihan == null
+          ? '${barang['satuan'] ?? ''}'
+          : '${pilihan['satuan'] ?? ''}';
+      _poCtrls['$i-nama']?.text = namaBaru;
+      _poCtrls['$i-satuan']?.text = satuanBaru;
+      if (hargaVarian > 0 && isi > 0) {
+        // Acuan LS untuk baris PO — persis pola baris step, hanya
+        // tag-nya 'po-$i' (bukan 'step-$i').
+        _acuanDariLS['po-$i'] = {
+          'hargaSatuan': hargaVarian,
+          'angkaSatuan': isi,
+          'op': op,
+        };
+        _opPecah['po-$i-op'] = op;
+        // Kotak [Harga] di baris = pecah satuanHarga, kotak
+        // [Angka Satuan] = pecah unit (lihat _barisItem).
+        _pecahCtrls['po-$i-satuanHarga']?.text = '${hargaVarian.round()}';
+        _pecahCtrls['po-$i-unit']?.text =
+            isi % 1 == 0 ? '${isi.toInt()}' : '$isi';
+        _satuanBaseline['po-$i-satuanHarga'] = hargaVarian;
+        // Harga acuan baris = satuan x/÷ angka (lihat _acuanDariOp).
+        _poCtrls['$i-harga']?.text =
+            '${_acuanDariOp(hargaVarian, isi, op).round()}';
+      } else {
+        _poCtrls['$i-harga']?.text = '${hargaVarian.round()}';
+      }
+      // [Qty] sengaja tidak disentuh. Chain tidak disentuh.
+    });
+    // Tidak ada commit khusus baris PO: _bacaBarisPO membaca ulang
+    // _poCtrls + _pecahCtrls + chain saat M+ / = / simpan, jadi
+    // penggantian ini langsung ikut ke jumlah & total PO.
   }
 
 
@@ -4543,32 +4707,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       cHarga: _poCtrls['$i-harga']!,
                       cSatuan: _poCtrls['$i-satuan']!,
                       cQty: _poCtrls['$i-qty']!,
-                      dicek: _poTerpilih.contains(i),
-                      onCek: () => setState(() {
-                        if (_poTerpilih.contains(i)) {
-                          // FIX REVIEW V26 (2.7): seleksi ikut geser, bukan cuma dihapus.
-              // Dulu _poTerpilih hanya remove(i) -> seleksi menandai
-              // baris yang salah sesudah hapus.
-              {
-                final geser = <int>{};
-                for (final s in _poTerpilih) {
-                  if (s == i) continue;
-                  geser.add(s > i ? s - 1 : s);
-                }
-                _poTerpilih = geser;
-                if (_poBarisDiedit == i) {
-                  _poBarisDiedit = -1;
-                } else if (_poBarisDiedit > i) {
-                  _poBarisDiedit--;
-                }
-              }
-                        } else {
-                          _poTerpilih.add(i);
-                        }
-                      }),
+                      // FIX (chat ini): baris PO tidak lagi pakai
+                      // Checkbox _poTerpilih. dicek: false = border
+                      // abu-abu, tidak ada lagi seleksi per-baris di PO.
+                      // Kiri baris = ikon ganti barang -> LS.
+                      dicek: false,
+                      onTapIkonGantiBarang: () =>
+                          _pilihVarianUntukPo(i),
                       onHapus: () => setState(() {
                         ref.read(poProvider.notifier).hapusItem(i);
-                        _poTerpilih.remove(i);
                         _geserStateBarisSetelahHapus('po', i);
                         final chainBaru = <int, List<Map<String, dynamic>>>{};
                         final tipeBaru = <int, String>{};
@@ -6609,8 +6756,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         _tulisUlangPO([]);
         steps.clear();
         _stepTerpilih.clear();
-        _poTerpilih.clear();
-        _bersihkanSemuaStatePecah('step');
+            _bersihkanSemuaStatePecah('step');
         _disposeMapCtrls(_stepCtrls);
         layar = '0';
         entryBaru = true;
