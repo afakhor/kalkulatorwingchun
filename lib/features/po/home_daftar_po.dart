@@ -111,80 +111,6 @@ class _AutoFieldS extends State<_AutoField> {
     final nw = (tp.width + 26).clamp(widget.min, widget.max);
     if ((nw - w).abs() > 1 && mounted) setState(() => w = nw);
 
-  // FIX OFF BIRU: tombol OFF khusus (yang dilingkari kuning).
-  // HANYA tampilan: background biru #3FA7FF + ikon HP putih + teks OFF putih.
-  // Isi tombol dari widget (Icon + Text, bukan gambar) + FittedBox = adaptive,
-  // jadi tidak pernah pecah di ukuran tombol apa pun.
-  // LOGIKA TIDAK BERUBAH: GestureDetector + pencet('📴') disalin persis dari
-  // tombol(), jadi tetap hanya tutup aplikasi. tombol() sendiri TIDAK diubah.
-  Widget _tombolOff() {
-    const label = '📴';
-    final isDown = tombolDitekan == label && tekanTombol;
-    const baseColor = Color(0xFF3FA7FF);
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.all(4.0),
-        child: GestureDetector(
-          onTapDown: (_) => setState(() {
-            tombolDitekan = label;
-            tekanTombol = true;
-          }),
-          onTapUp: (_) {
-            setState(() => tekanTombol = false);
-            pencet(label);
-          },
-          onTapCancel: () => setState(() => tekanTombol = false),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 80),
-            height: double.infinity,
-            transform: Matrix4.translationValues(0, isDown ? 2.5 : 0, 0),
-            decoration: BoxDecoration(
-              color: isDown ? baseColor.withValues(alpha: 0.85) : baseColor,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.black26, width: 0.8),
-              boxShadow: isDown
-                  ? []
-                  : [
-                      const BoxShadow(
-                          color: Color(0xFFB8A888),
-                          offset: Offset(0, 4),
-                          blurRadius: 0),
-                      const BoxShadow(
-                          color: Colors.white70,
-                          offset: Offset(0, -1),
-                          blurRadius: 0),
-                    ],
-            ),
-            child: const Center(
-              child: FittedBox(
-                fit: BoxFit.contain,
-                child: Padding(
-                  padding: EdgeInsets.all(10),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.phone_android, color: Colors.white, size: 56),
-                      SizedBox(height: 4),
-                      Text(
-                        'OFF',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: 2,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
   }
 
   @override
@@ -7861,6 +7787,80 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   fontWeight: FontWeight.w800,
                   color: fg ?? Colors.black,
                   letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  // FIX OFF BIRU: tombol OFF khusus (yang dilingkari kuning).
+  // HANYA tampilan: background biru #3FA7FF + ikon HP putih + teks OFF putih.
+  // Isi tombol dari widget (Icon + Text, bukan gambar) + FittedBox = adaptive,
+  // jadi tidak pernah pecah di ukuran tombol apa pun.
+  // LOGIKA TIDAK BERUBAH: GestureDetector + pencet('📴') disalin persis dari
+  // tombol(), jadi tetap hanya tutup aplikasi. tombol() sendiri TIDAK diubah.
+  Widget _tombolOff() {
+    const label = '📴';
+    final isDown = tombolDitekan == label && tekanTombol;
+    const baseColor = Color(0xFF3FA7FF);
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.all(4.0),
+        child: GestureDetector(
+          onTapDown: (_) => setState(() {
+            tombolDitekan = label;
+            tekanTombol = true;
+          }),
+          onTapUp: (_) {
+            setState(() => tekanTombol = false);
+            pencet(label);
+          },
+          onTapCancel: () => setState(() => tekanTombol = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 80),
+            height: double.infinity,
+            transform: Matrix4.translationValues(0, isDown ? 2.5 : 0, 0),
+            decoration: BoxDecoration(
+              color: isDown ? baseColor.withValues(alpha: 0.85) : baseColor,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.black26, width: 0.8),
+              boxShadow: isDown
+                  ? []
+                  : [
+                      const BoxShadow(
+                          color: Color(0xFFB8A888),
+                          offset: Offset(0, 4),
+                          blurRadius: 0),
+                      const BoxShadow(
+                          color: Colors.white70,
+                          offset: Offset(0, -1),
+                          blurRadius: 0),
+                    ],
+            ),
+            child: const Center(
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: Padding(
+                  padding: EdgeInsets.all(10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.phone_android, color: Colors.white, size: 56),
+                      SizedBox(height: 4),
+                      Text(
+                        'OFF',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: 2,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
