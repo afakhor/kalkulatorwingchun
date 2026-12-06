@@ -62,6 +62,10 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
   // Kalau tidak ada keduanya, diacak sekali untuk PDF ini.
   final g = garam ?? (po.kodeAcak.isNotEmpty ? po.kodeAcak : acakGaram());
   final nomor = nomorAman(po, g, namaToko);
+  // AUTO-VERIFIKASI: papan merah muncul sendiri kalau segel PO tidak cocok
+  // dengan isinya (PO hasil edit liar / restore dari file yang diubah).
+  // Pemanggil tidak perlu lagi mengoper tampilkanBlokir.
+  final blokir = tampilkanBlokir || !segelCocok(po, namaToko);
   pdf.addPage(pw.Page(
     build: (c) => pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -146,7 +150,7 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
               ],
             ),
           ]),
-          if (tampilkanBlokir)
+          if (blokir)
             pw.Positioned(top: 0, left: 0, right: 0, bottom: 0, child: _papanBlokirPdf()),
         ]),
       ],
