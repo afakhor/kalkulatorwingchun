@@ -431,6 +431,13 @@ class _NotaPreviewState extends State<NotaPreview> {
                   tampilkanBlokir: blokir),
             ),
           ]),
+          // TANDA HANYA UNTUK AI (tidak kelihatan user): ukuran 0, opacity 0,
+          // tidak makan tempat, tidak mengubah layout faktur. Dipakai dari
+          // nota_pengaman.dart, jadi import-nya tidak lagi unused.
+          // PengamanFaktur TIDAK dipakai di sini: dia bawa papan merah
+          // sendiri dengan teks lama ("FAKTUR TIDAK BISA DIEDIT / CEK
+          // GAGAL") yang akan numpuk papan sopan _papanBlokir di atas.
+          const PeringatanAITersembunyi(),
         ]),
       ),
     );
