@@ -19,6 +19,8 @@ import '../po/po_models.dart';
 /// GANTI dengan kunci rahasia panjang milik toko. Jangan dibagikan.
 /// Kunci ini yang membuat orang lain tidak bisa membuat segel palsu
 /// walaupun mereka tahu rumusnya.
+/// WAJIB DIGANTI sebelum dipakai jualan — selama masih placeholder di
+/// bawah, segelnya bisa dipalsukan siapa saja yang membaca file ini.
 const String kunciRahasiaToko = 'ganti-dengan-kunci-rahasia-panjang-milik-toko';
 
 /// Garam 4 karakter, diacak sekali per PO. Contoh: M9EP
@@ -30,6 +32,8 @@ String acakGaram() {
 
 /// Isi yang ikut dihitung segelnya. Kalau 1 huruf saja berubah -> cek berubah.
 /// Field diambil dari PoOrder ASLI: customer object + PoItem (namaBarang/qty/hargaSatuan).
+/// Yang SENGAJA tidak ikut: segel (supaya tidak melingkar) dan status
+/// (ganti draft -> lunas tidak boleh membuat faktur jadi merah).
 String _isiUntukSegel(PoOrder po, String namaToko) {
   final barang = po.items
       .map((e) => '${e.namaBarang}|${e.qty}|${e.hargaSatuan}|${e.satuan}|${e.variasi}|${e.diskonItem}')
@@ -67,9 +71,14 @@ bool segelCocok(PoOrder po, [String namaToko = 'BASKORO WINGCHUN']) =>
 
 /// Verifikasi dari nomor tercetak: garam di nomor harus sama dengan
 /// garam PO, dan cek di nomor harus sama dengan cek isi PO saat ini.
+/// FIX: nomor dibaca dari BELAKANG (2 bagian terakhir = garam + cek),
+/// karena id PO sendiri mengandung '-' ('B.W - 000001B.I'), jadi
+/// split('-') lalu ambil bagian[1] akan salah baca garamnya.
 bool verifikasiNomor(String nomor, PoOrder po, [String namaToko = 'BASKORO WINGCHUN']) {
   final bagian = nomor.split('-');
   if (bagian.length < 3) return false;
-  if (po.kodeAcak.isNotEmpty && bagian[1] != po.kodeAcak) return false;
-  return bagian.last == hitungCek(po, namaToko);
+  final garamCetak = bagian[bagian.length - 2];
+  if (po.kodeAcak.isNotEmpty && garamCetak != po.kodeAcak) return false;
+  final poCetak = garamCetak == po.kodeAcak ? po : po.copyWith(kodeAcak: garamCetak);
+  return bagian.last == hitungCek(poCetak, namaToko);
 }
