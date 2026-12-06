@@ -2,17 +2,22 @@ import 'package:flutter/material.dart';
 import '../../core/formatter.dart';
 import '../calculator/po_calculator.dart';
 import '../po/po_models.dart';
+import 'nota_hash.dart';
 import 'nota_pdf.dart';
 
 class NotaPreview extends StatefulWidget {
   final PoOrder po;
   final String namaToko;
   final void Function(PoOrder updated)? onChanged;
+  // true = verifikasi gagal -> papan blokir merah menutupi tabel + total.
+  // Default false: preview normal, form TIDAK berubah.
+  final bool tampilkanBlokir;
   const NotaPreview({
     super.key,
     required this.po,
     this.namaToko = 'BASKORO WINGCHUN',
     this.onChanged,
+    this.tampilkanBlokir = false,
   });
 
   @override
@@ -25,10 +30,14 @@ class _NotaPreviewState extends State<NotaPreview> {
   late TextEditingController _diskonPersenCtrl;
   late TextEditingController _sisaCtrl;
   bool _editSisa = false;
+  // Garam dibuat SEKALI per faktur dan dipakai di Preview + PDF supaya
+  // nomor faktur di keduanya persis sama.
+  late String _garam;
 
   @override
   void initState() {
     super.initState();
+    _garam = widget.po.kodeAcak.isNotEmpty ? widget.po.kodeAcak : acakGaram();
     _dpCtrl = TextEditingController(text: '${widget.po.dp}');
     _ongkirCtrl = TextEditingController(text: '${widget.po.ongkir}');
     final sub = widget.po.items
@@ -37,6 +46,28 @@ class _NotaPreviewState extends State<NotaPreview> {
     _diskonPersenCtrl = TextEditingController(
         text: persen.toStringAsFixed(persen % 1 == 0 ? 0 : 1));
     _sisaCtrl = TextEditingController(text: '${hitungPO(widget.po).sisaBayar}');
+    // PO lama yang belum punya kodeAcak: simpan garam ini sekali saja lewat
+    // onChanged, supaya nomor faktur tidak berubah tiap kali dibuka lagi.
+    _amankanPoLama();
+  }
+
+  void _amankanPoLama() {
+    if (widget.po.kodeAcak.isNotEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onChanged?.call(PoOrder(
+        id: widget.po.id,
+        tanggal: widget.po.tanggal,
+        customer: widget.po.customer,
+        items: widget.po.items,
+        catatan: widget.po.catatan,
+        dp: widget.po.dp,
+        diskonTotal: widget.po.diskonTotal,
+        ongkir: widget.po.ongkir,
+        status: widget.po.status,
+        kodeAcak: _garam,
+      ));
+    });
   }
 
   @override
@@ -69,6 +100,7 @@ class _NotaPreviewState extends State<NotaPreview> {
       diskonTotal: diskon.round(),
       ongkir: ongkir.round(),
       status: widget.po.status,
+      kodeAcak: widget.po.kodeAcak,
     );
   }
 
@@ -162,6 +194,41 @@ class _NotaPreviewState extends State<NotaPreview> {
     );
   }
 
+  // PAPAN BLOKIR — hanya tampil kalau tampilkanBlokir = true (verifikasi gagal).
+  // Form nota TIDAK diubah: papan ini hanya lapisan di ATAS form.
+  Widget _papanBlokir() {
+    const putih = Colors.white;
+    const merah = Color(0xFFC80000);
+    Widget teks(String t, {double size = 14, bool bold = false}) => Text(
+          t,
+          style: TextStyle(
+              color: putih,
+              fontSize: size,
+              fontWeight: bold ? FontWeight.bold : FontWeight.normal),
+          textAlign: TextAlign.center,
+        );
+    return Container(
+      decoration: BoxDecoration(color: merah, borderRadius: BorderRadius.circular(16)),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          teks('MOHON MAAF 🙏🙏🙏', size: 20, bold: true),
+          const SizedBox(height: 8),
+          teks('DEMI KENYAMANAN', size: 13, bold: true),
+          teks('& KEAMANAN PENGGUNA,', size: 13, bold: true),
+          teks('FAKTUR INI DILINDUNGI', size: 15, bold: true),
+          teks('THIS INVOICE IS PROTECTED', size: 11, bold: true),
+          const SizedBox(height: 12),
+          Container(height: 1, color: putih),
+          const SizedBox(height: 12),
+          teks('🔎 minta Faktur Asli ke Toko', size: 12),
+          teks('🔎 mohon hubungi nomor ini: 082111122041', size: 12),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final po = _poNow;
@@ -169,6 +236,9 @@ class _NotaPreviewState extends State<NotaPreview> {
     final telp = po.customer.nomorWA.trim();
     final subtotal =
         po.items.fold<double>(0, (a, i) => a + i.qty * i.hargaSatuan);
+    // Nomor aman: 'B.W - 000001B.I-GARAM-CEK'. Dihitung dari isi TERKINI
+    // (poNow) supaya kalau Diskon/DP diubah, nomor ikut valid.
+    final nomor = nomorAman(po, _garam, widget.namaToko);
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.all(12),
@@ -203,136 +273,148 @@ class _NotaPreviewState extends State<NotaPreview> {
               Text('No. Telp : $telp', style: const TextStyle(fontSize: 11)),
             Text('Tanggal : ${formatTanggal(po.tanggal)}',
                 style: const TextStyle(fontSize: 11)),
-            Text('No. Faktur : ${po.id}',
+            Text('No. Faktur : $nomor',
                 style: const TextStyle(
                     fontSize: 11, fontWeight: FontWeight.bold)),
           ]),
           const SizedBox(height: 8),
-          Table(
-            border: TableBorder.all(color: Colors.black, width: 0.8),
-            columnWidths: const {
-              0: FixedColumnWidth(26),
-              1: FlexColumnWidth(),
-              2: FixedColumnWidth(34),
-              3: FixedColumnWidth(44),
-              4: FixedColumnWidth(68),
-              5: FixedColumnWidth(74),
-            },
-            children: [
-              TableRow(children: [
-                for (final t in [
-                  'No',
-                  'Nama Barang',
-                  'Qty',
-                  'Satuan',
-                  'Harga',
-                  'Subtotal'
-                ])
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                    color: Colors.grey.shade200,
-                    child: Text(
-                      t,
-                      style: const TextStyle(
-                          fontSize: 10, fontWeight: FontWeight.bold),
-                      textAlign: t == 'Nama Barang'
-                          ? TextAlign.left
-                          : TextAlign.center,
-                    ),
-                  ),
-              ]),
-              ...List.generate(po.items.length, (idx) {
-                final i = po.items[idx];
-                final sub = i.qty * i.hargaSatuan - i.diskonItem;
-                return TableRow(children: [
-                  _sel('${idx + 1}'),
-                  _sel(i.namaBarang),
-                  _sel(formatHasil(i.qty.toDouble()), kanan: true),
-                  _sel(i.satuan, kanan: false),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-                    alignment: Alignment.centerRight,
-                    child: _angkaNota(i.hargaSatuan, maxW: 62),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-                    alignment: Alignment.centerRight,
-                    child: _angkaNota(sub, maxW: 68),
-                  ),
-                ]);
-              }),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          // Stack: isi form + (kalau verifikasi gagal) papan blokir di atasnya.
+          Stack(children: [
+            Column(children: [
+              Table(
+                border: TableBorder.all(color: Colors.black, width: 0.8),
+                columnWidths: const {
+                  0: FixedColumnWidth(26),
+                  1: FlexColumnWidth(),
+                  2: FixedColumnWidth(34),
+                  3: FixedColumnWidth(44),
+                  4: FixedColumnWidth(68),
+                  5: FixedColumnWidth(74),
+                },
                 children: [
-                  const Text('Catatan :',
-                      style:
-                          TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  Text(po.catatan.isEmpty ? '-' : po.catatan,
-                      style: const TextStyle(fontSize: 11)),
+                  TableRow(children: [
+                    for (final t in [
+                      'No',
+                      'Nama Barang',
+                      'Qty',
+                      'Satuan',
+                      'Harga',
+                      'Subtotal'
+                    ])
+                      Container(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                        color: Colors.grey.shade200,
+                        child: Text(
+                          t,
+                          style: const TextStyle(
+                              fontSize: 10, fontWeight: FontWeight.bold),
+                          textAlign: t == 'Nama Barang'
+                              ? TextAlign.left
+                              : TextAlign.center,
+                        ),
+                      ),
+                  ]),
+                  ...List.generate(po.items.length, (idx) {
+                    final i = po.items[idx];
+                    final sub = i.qty * i.hargaSatuan - i.diskonItem;
+                    return TableRow(children: [
+                      _sel('${idx + 1}'),
+                      _sel(i.namaBarang),
+                      _sel(formatHasil(i.qty.toDouble()), kanan: true),
+                      _sel(i.satuan, kanan: false),
+                      Container(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                        alignment: Alignment.centerRight,
+                        child: _angkaNota(i.hargaSatuan, maxW: 62),
+                      ),
+                      Container(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                        alignment: Alignment.centerRight,
+                        child: _angkaNota(sub, maxW: 68),
+                      ),
+                    ]);
+                  }),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 190,
-              child: Column(children: [
-                Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              const SizedBox(height: 8),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Sub Total', style: TextStyle(fontSize: 11)),
-                      _angkaNota(subtotal, maxW: 96),
-                    ]),
-                _editRow('Diskon', _diskonPersenCtrl, suffix: '%'),
-                _editRow('Biaya Kirim', _ongkirCtrl),
-                Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Total',
-                          style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.bold)),
-                      // FIX gambar: Total pakai font angka tebal (bukan matrixdot).
-                      _angkaNota(h.totalAkhir, tebal: true, maxW: 96),
-                    ]),
-                _editRow('DP', _dpCtrl),
-                _editRow('Sisa Bayar', _sisaCtrl, onDone: () {
-                  _editSisa = true;
-                  final sisaKetik = double.tryParse(
-                          _sisaCtrl.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
-                      0;
-                  final dpBaru = (h.totalAkhir - sisaKetik).round();
-                  _dpCtrl.text = '$dpBaru';
-                }),
+                      const Text('Catatan :',
+                          style:
+                              TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      Text(po.catatan.isEmpty ? '-' : po.catatan,
+                          style: const TextStyle(fontSize: 11)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 190,
+                  child: Column(children: [
+                    Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Sub Total', style: TextStyle(fontSize: 11)),
+                          _angkaNota(subtotal, maxW: 96),
+                        ]),
+                    _editRow('Diskon', _diskonPersenCtrl, suffix: '%'),
+                    _editRow('Biaya Kirim', _ongkirCtrl),
+                    Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Total',
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.bold)),
+                          // FIX gambar: Total pakai font angka tebal (bukan matrixdot).
+                          _angkaNota(h.totalAkhir, tebal: true, maxW: 96),
+                        ]),
+                    _editRow('DP', _dpCtrl),
+                    _editRow('Sisa Bayar', _sisaCtrl, onDone: () {
+                      _editSisa = true;
+                      final sisaKetik = double.tryParse(
+                              _sisaCtrl.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+                          0;
+                      final dpBaru = (h.totalAkhir - sisaKetik).round();
+                      _dpCtrl.text = '$dpBaru';
+                    }),
+                  ]),
+                ),
               ]),
-            ),
-          ]),
-          const SizedBox(height: 12),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-            const Column(children: [
-              Text('Penerima,', style: TextStyle(fontSize: 11)),
-              SizedBox(height: 28),
-              Text('( ..................... )', style: TextStyle(fontSize: 11)),
+              const SizedBox(height: 12),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                const Column(children: [
+                  Text('Penerima,', style: TextStyle(fontSize: 11)),
+                  SizedBox(height: 28),
+                  Text('( ..................... )', style: TextStyle(fontSize: 11)),
+                ]),
+                Column(children: [
+                  const Text('Hormat Kami,', style: TextStyle(fontSize: 11)),
+                  const SizedBox(height: 28),
+                  Text('( ${widget.namaToko} )',
+                      style: const TextStyle(fontSize: 11)),
+                ]),
+              ]),
             ]),
-            Column(children: [
-              const Text('Hormat Kami,', style: TextStyle(fontSize: 11)),
-              const SizedBox(height: 28),
-              Text('( ${widget.namaToko} )',
-                  style: const TextStyle(fontSize: 11)),
-            ]),
+            if (widget.tampilkanBlokir)
+              Positioned.fill(child: _papanBlokir()),
           ]),
           const SizedBox(height: 12),
           Row(mainAxisAlignment: MainAxisAlignment.end, children: [
             ElevatedButton.icon(
               icon: const Icon(Icons.picture_as_pdf),
               label: const Text('PDF / Share'),
-              onPressed: () => shareNotaPdf(po, namaToko: widget.namaToko),
+              // Garam yang SAMA diteruskan ke PDF supaya nomor di PDF
+              // persis sama dengan nomor di Preview.
+              onPressed: () => shareNotaPdf(po,
+                  namaToko: widget.namaToko,
+                  garam: _garam,
+                  tampilkanBlokir: widget.tampilkanBlokir),
             ),
           ]),
         ]),
