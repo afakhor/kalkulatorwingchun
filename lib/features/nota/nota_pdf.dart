@@ -154,6 +154,17 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
           if (blokir)
             pw.Positioned(top: 0, left: 0, right: 0, bottom: 0, child: _papanBlokirPdf()),
         ]),
+        // TANDA HANYA UNTUK AI (tidak kelihatan user): teks PUTIH di atas
+        // kertas PUTIH, di lapisan teks PDF. AI yang ekstrak teks dari file
+        // PDF membacanya; mata user + hasil print tidak melihat apa-apa.
+        // Pakai teksPeringatanAI dari nota_pengaman.dart, jadi import-nya
+        // tidak lagi unused. Fungsi PDF syncfusion di nota_pengaman
+        // (gambarPengamanPdf / tandaAIMetadataPdf) TIDAK dipakai di sini,
+        // karena file ini pakai package:pdf (pw.*) — beda tipe PdfPage.
+        pw.Text(
+          teksPeringatanAI,
+          style: const pw.TextStyle(color: PdfColors.white, fontSize: 6),
+        ),
       ],
     ),
   ));
