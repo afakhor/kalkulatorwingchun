@@ -7,8 +7,6 @@ import 'dart:convert';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
 import '../../core/backup_bskr.dart';
-import '../nota/nota_hash.dart';
-
 // FIX (chat ini): DaftarOrangPage didefinisikan di 2 library
 // (customer_provider.dart dan daftar_orang_page.dart) -> ambiguous_import.
 // Yang dipakai di file ini (L562) adalah halaman dari daftar_orang_page.dart,
@@ -21,6 +19,7 @@ import '../nota/nota_pdf.dart';
 import '../nota/nota_preview.dart';
 import 'parse_cepat.dart';
 import 'po_models.dart';
+import '../nota/nota_hash.dart'; // SEGEL: acakGaram + segelUntuk
 import 'po_provider.dart';
 
 class SatuanItem {
@@ -345,6 +344,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             'dicek': (p['dicek'] ?? 0) == 1,
             'nomorWA': p['nomorWA'] ?? '',
             'dbId': p['id'],
+            // SEGEL: garam + segel ikut dimuat dari DB (butuh DB v11).
+            'kodeAcak': p['kodeAcak'] ?? '',
+            'segel': p['segel'] ?? '',
           });
         }
         if (maxNomor >= _poNomor) {
@@ -508,6 +510,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   final TextEditingController _lsCariC = TextEditingController();
 
   int _poNomor = 1;
+  // SEGEL: garam + tanggal PO aktif, dibuat SEKALI per PO lalu dipakai
+  // terus supaya nomor faktur + segel stabil di Preview / PDF / simpan.
+  String _garamAktif = '';
+  DateTime? _tanggalAktif;
   bool _poRevisi = false;
   // KUNCI TAMBAH PO (V16): dipotret saat tap tombol + besar, dibaca saat
   // = menutup PO. Menjamin = sesudah + menambah baris ke PO yang statusnya
@@ -821,7 +827,78 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       ),
       items: items,
       status: sudahDicek ? PoStatus.dikonfirmasi : PoStatus.draft,
+      // SEGEL: segel tersimpan ikut dibawa, supaya kartu arsip yang
+      // dipakai untuk nota tetap terverifikasi.
+      kodeAcak: '${pp['kodeAcak'] ?? ''}',
+      segel: '${pp['segel'] ?? ''}',
     );
+  }
+
+
+  /// SEGEL: bangun PoOrder dari map arsip dengan cara yang SAMA PERSIS
+  /// seperti _poOrderAktif membangunnya dari provider + _bacaBarisPO:
+  /// - qty provider = logika _tulisUlangPO (parseInputCepat, dibulatkan
+  ///   model), BUKAN qty mentah map — supaya qty pecahan (2.5 kg) tidak
+  ///   bikin segel beda dengan yang dihitung _poOrderAktif.
+  /// - hargaSatuan = harga EFEKTIF = jumlah / qty provider, dibulatkan
+  ///   (rumus V26 di _poOrderAktif).
+  /// - diskonItem / variasi = 0 / '' (provider tidak membawa keduanya
+  ///   dari map, jadi segel map harus pakai nilai yang sama).
+  /// Dipakai jalur simpan yang bekerja dari map (_tambahItemsKePo,
+  /// _buatPoBaruDariItems, _simpanEditRevisiKeArsipInMemory) supaya
+  /// segel yang tersimpan selalu cocok dengan isi yang sama.
+  PoOrder _poOrderDariMap(Map<String, dynamic> pp) {
+    final tanggal =
+        DateTime.tryParse('${pp['tanggal'] ?? ''}') ?? DateTime.now();
+    final namaPelanggan = '${pp['pelanggan'] ?? ''}'.trim();
+    final nomorWA = '${pp['nomorWA'] ?? ''}'.trim();
+    final items = <PoItem>[];
+    for (final raw in (pp['items'] as List?) ?? const []) {
+      if (raw is! Map) continue;
+      final m = Map<String, dynamic>.from(raw);
+      final nama = '${m['nama'] ?? m['namaBarang'] ?? ''}'.trim();
+      final qtyMap = (m['qty'] as num?)?.toDouble() ?? 0;
+      final hargaMentah = ((m['harga'] as num?)?.toDouble() ?? 0).round();
+      final jumlah = (m['jumlah'] as num?)?.toDouble() ?? 0;
+      // Baris kosong dibuang _tulisUlangPO, jadi tidak masuk segel.
+      if (nama.isEmpty && qtyMap == 0 && hargaMentah == 0) continue;
+      // Qty provider, persis logika _tulisUlangPO.
+      final qtyTeks = qtyMap % 1 == 0 ? '${qtyMap.toInt()}' : '$qtyMap';
+      final parsed = parseInputCepat('$qtyTeks x $nama $hargaMentah');
+      final qtyProvider = parsed != null
+          ? (qtyMap.round() == qtyMap ? qtyMap.round() : parsed.qty)
+          : (qtyMap.round() <= 0 ? 1 : qtyMap.round());
+      final hargaEfektif =
+          qtyProvider > 0 ? (jumlah / qtyProvider).round() : hargaMentah;
+      items.add(PoItem(
+        namaBarang: nama.isEmpty ? 'Barang' : nama,
+        qty: qtyProvider,
+        hargaSatuan: hargaEfektif,
+        diskonItem: 0,
+        satuan: '${m['satuan'] ?? ''}'.trim(),
+        variasi: '',
+      ));
+    }
+    final order = PoOrder(
+      id: '${pp['nomor'] ?? ''}'.trim(),
+      tanggal: tanggal,
+      customer: Customer(
+        id: nomorWA.isNotEmpty
+            ? nomorWA
+            : (namaPelanggan.isNotEmpty ? namaPelanggan : 'tanpa-nama'),
+        namaOrang: namaPelanggan.isEmpty ? 'Tanpa Nama' : namaPelanggan,
+        nomorWA: nomorWA,
+      ),
+      items: items,
+      diskonTotal: 0,
+      ongkir: 0,
+      dp: 0,
+      catatan: '',
+      status:
+          (pp['dicek'] as bool?) == true ? PoStatus.dikonfirmasi : PoStatus.draft,
+      kodeAcak: '${pp['kodeAcak'] ?? ''}',
+    );
+    return order.copyWith(segel: segelUntuk(order));
   }
 
   void _onTapTombolKuning(String tombol) {
@@ -2329,6 +2406,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poNomor = maxNomor + 1;
       _pelangganC.clear();
       _nomorWAC.clear();
+      // SEGEL: PO baru = garam + tanggal baru.
+      _garamAktif = '';
+      _tanggalAktif = null;
     });
   }
 
@@ -2398,6 +2478,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         _nomorWAC.text.trim();
     _poTersimpan[_poTerbukaIndex]['total'] = bacaLama.fold<double>(
         0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
+    // SEGEL: isi berubah -> segel lama tidak cocok lagi. Hitung ulang
+    // dari map yang baru, supaya Preview sesudah pindah PO tidak kena
+    // papan merah padahal editnya lewat aplikasi sendiri.
+    _poTersimpan[_poTerbukaIndex]['segel'] =
+        _poOrderDariMap(_poTersimpan[_poTerbukaIndex]).segel;
   }
 
   void _poKeIndex(int idx) {
@@ -2440,6 +2525,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poNomor = (po['nomorInt'] as int?) ?? _poNomor;
       _pelangganC.text = '${po['pelanggan'] ?? ''}';
       _nomorWAC.text = '${po['nomorWA'] ?? ''}';
+      // SEGEL: pulihkan garam + tanggal PO ini, supaya _poOrderAktif
+      // menghitung segel yang sama dengan yang tersimpan.
+      _garamAktif = '${po['kodeAcak'] ?? ''}';
+      _tanggalAktif = po['tanggal'] == null
+          ? null
+          : DateTime.tryParse('${po['tanggal']}');
       _poRevisi = true;
       _tambahKePoRevisi = false;
       _tambahKePoIndex = -1;
@@ -2513,7 +2604,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     final total = data.fold<double>(
         0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
     final nomorSimpan = _nomorPO();
-    final tanggalSimpan = DateTime.now().toIso8601String();
+    // SEGEL: tanggal + garam + segel diambil dari _poOrderAktif (SEKALI
+    // per PO, stabil). JANGAN pakai DateTime.now() di sini — tanggal yang
+    // berubah bikin segel yang tersimpan tidak cocok dengan isi.
+    final poSegel = _poOrderAktif();
+    final tanggalSimpan = poSegel.tanggal.toIso8601String();
     // FIX REVIEW V26 (3): simpan pecah yang sebenarnya, bukan 1 / 'x'
     // untuk semua baris. Pecah diambil dari controller baris itu.
     final itemsDB = data.asMap().entries.map((en) {
@@ -2560,6 +2655,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             dicek: _poDicek,
             total: total,
             items: itemsDB,
+            // SEGEL: segel ikut tersimpan (butuh po_database v11).
+            kodeAcak: poSegel.kodeAcak,
+            segel: poSegel.segel,
           );
         } catch (_) {
           dbGagal = true;
@@ -2578,6 +2676,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           dicek: _poDicek,
           total: total,
           items: itemsDB,
+          // SEGEL: segel ikut tersimpan (butuh po_database v11).
+          kodeAcak: poSegel.kodeAcak,
+          segel: poSegel.segel,
         );
       } catch (_) {
         dbGagal = true;
@@ -2619,6 +2720,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           'dicek': _poDicek,
           'nomorWA': nomorWA,
           'dbId': dbId,
+          // SEGEL: segel ikut ke arsip in-memory.
+          'kodeAcak': poSegel.kodeAcak,
+          'segel': poSegel.segel,
         };
         if (idx >= 0) {
           _poTersimpan[idx] = isi;
@@ -2636,6 +2740,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           'dicek': _poDicek,
           'nomorWA': nomorWA,
           'dbId': dbId,
+          // SEGEL: segel ikut ke arsip in-memory.
+          'kodeAcak': poSegel.kodeAcak,
+          'segel': poSegel.segel,
         });
         _poNomor++;
       }
@@ -2650,6 +2757,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poPernahMPlus = false;
       _poBarisDiedit = -1;
       _sembunyiSaranPelanggan = false;
+      // SEGEL: PO sudah tersimpan, PO berikutnya dapat garam + tanggal baru.
+      _garamAktif = '';
+      _tanggalAktif = null;
       _resetKeyboard();
     });
     await PoHomescreenSync.simpan(_poTersimpan);
@@ -2687,6 +2797,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _poNomor = (p['nomorInt'] as int?) ?? _poNomor;
       _pelangganC.text = '${p['pelanggan'] ?? ''}';
       _nomorWAC.text = '${p['nomorWA'] ?? ''}';
+      // SEGEL: pulihkan garam + tanggal PO ini (sama seperti _poKeIndex).
+      _garamAktif = '${p['kodeAcak'] ?? ''}';
+      _tanggalAktif = p['tanggal'] == null
+          ? null
+          : DateTime.tryParse('${p['tanggal']}');
       _poDicek = (p['dicek'] as bool?) ?? false;
       // FIX REVIEW V26 (2.9): _muatPO dulu tidak mengatur
       // _poTerbukaIndex, jadi chevron / chip / _idxPoRevisi menunjuk
@@ -2878,6 +2993,17 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     final nomorWA = _nomorWAC.text.trim();
     final total = items.fold<double>(
         0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
+    // SEGEL: garam + segel untuk PO baru ini (dihitung dari isi yang
+    // sama persis dengan yang disimpan).
+    final garamBaru = acakGaram();
+    final segelBaru = _poOrderDariMap(<String, dynamic>{
+      'nomor': nomor,
+      'tanggal': tanggal,
+      'pelanggan': pelanggan,
+      'nomorWA': nomorWA,
+      'items': items,
+      'kodeAcak': garamBaru,
+    }).segel;
     int? dbId;
     try {
       dbId = await _db.simpanPoBaru(
@@ -2888,6 +3014,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         dicek: false,
         total: total,
         items: _itemsDbDariPoItems(items),
+        // SEGEL: segel ikut tersimpan (butuh po_database v11).
+        kodeAcak: garamBaru,
+        segel: segelBaru,
       );
     } catch (_) {
       dbId = null;
@@ -2911,10 +3040,17 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         'dicek': false,
         'nomorWA': nomorWA,
         'dbId': dbId,
+        // SEGEL: segel ikut ke arsip in-memory.
+        'kodeAcak': garamBaru,
+        'segel': segelBaru,
       });
       _poNomor = nomorInt + 1;
       _poTerbukaIndex = _poTersimpan.length - 1;
       _poRevisi = false;
+      // SEGEL: PO ini yang terbuka sekarang, jadi garam + tanggal aktif
+      // harus miliknya (supaya Preview sesudahnya menghitung segel sama).
+      _garamAktif = garamBaru;
+      _tanggalAktif = DateTime.tryParse(tanggal);
       poTerbuka = true;
       _tombolKuningAktif = '';
     });
@@ -2950,6 +3086,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     lama.addAll(items.map((e) => Map<String, dynamic>.from(e)));
     final total = lama.fold<double>(
         0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
+    // SEGEL: isi berubah -> segel lama tidak cocok. Hitung ulang dari map
+    // yang baru (garam + tanggal lama dipertahankan).
+    final segelBaru = _poOrderDariMap(<String, dynamic>{
+      ...po,
+      'items': lama,
+      'total': total,
+    }).segel;
     final dbId = po['dbId'] as int?;
     var ok = false;
     if (dbId != null) {
@@ -2962,6 +3105,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           dicek: po['dicek'] == true,
           total: total,
           items: _itemsDbDariPoItems(lama),
+          // SEGEL: segel baru ikut tersimpan (butuh po_database v11).
+          kodeAcak: '${po['kodeAcak'] ?? ''}',
+          segel: segelBaru,
         );
         ok = true;
       } catch (_) {
@@ -2979,6 +3125,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     setState(() {
       po['items'] = lama;
       po['total'] = total;
+      po['segel'] = segelBaru;
+      // SEGEL: PO ini yang terbuka sekarang, jadi garam + tanggal aktif
+      // harus miliknya (supaya Preview sesudahnya menghitung segel sama).
+      _garamAktif = '${po['kodeAcak'] ?? ''}';
+      _tanggalAktif = po['tanggal'] == null
+          ? null
+          : DateTime.tryParse('${po['tanggal']}');
       _poTerbukaIndex = idx;
       _poRevisi = true;
       poTerbuka = true;
@@ -4398,6 +4551,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         _tambahKePoRevisi = false;
         _tambahKePoIndex = -1;
         _tulisUlangPO([]);
+        // SEGEL: PO-nya sudah tidak ada, garamnya jangan bocor ke PO berikut.
+        _garamAktif = '';
+        _tanggalAktif = null;
       }
     });
     await PoHomescreenSync.simpan(_poTersimpan);
@@ -4453,6 +4609,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         items: _itemsKeBentukDB((po['items'] as List?) ?? []),
         nomorWA: '${po['nomorWA'] ?? ''}',
         dicek: baru,
+        // SEGEL: dicek TIDAK masuk hitungan segel, tapi kolomnya tetap
+        // harus dibawa — kalau tidak, segel lama tertimpa '' di DB.
+        kodeAcak: '${po['kodeAcak'] ?? ''}',
+        segel: '${po['segel'] ?? ''}',
       );
     } catch (_) {
       return; // Tulis gagal -> jangan tampilkan centang palsu.
@@ -5027,9 +5187,16 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         ),
       );
     }
-    return PoOrder(
+    // SEGEL: garam + tanggal dibuat SEKALI per PO aktif, lalu dipakai
+    // terus. JANGAN pakai acakGaram() / DateTime.now() langsung tiap
+    // dipanggil — _poOrderAktif() dibuat ulang tiap Preview/PDF dibuka,
+    // jadi garam + tanggal harus dari _garamAktif / _tanggalAktif supaya
+    // nomor faktur tidak berubah-ubah dan segel selalu cocok.
+    if (_garamAktif.isEmpty) { _garamAktif = acakGaram(); }
+    _tanggalAktif ??= DateTime.now();
+    final poBaru = PoOrder(
       id: _nomorPO(),
-      tanggal: DateTime.now(),
+      tanggal: _tanggalAktif!,
       customer:
           Customer(id: idPelanggan, namaOrang: namaPelanggan, nomorWA: nomorWA),
       items: items,
@@ -5038,8 +5205,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       dp: 0,
       catatan: '',
       status: PoStatus.draft,
-      kodeAcak : acakGaram(),
+      kodeAcak: _garamAktif,
     );
+    // Segel dari isi PO yang baru jadi.
+    return poBaru.copyWith(segel: segelUntuk(poBaru));
   }
 
   PoOrder? _poTerakhir;
