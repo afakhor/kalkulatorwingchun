@@ -55,7 +55,9 @@ class _NotaPreviewState extends State<NotaPreview> {
     if (widget.po.kodeAcak.isNotEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      widget.onChanged?.call(PoOrder(
+      // PO lama dapat garam baru -> segel juga harus baru (dihitung dari
+      // isi + garam baru ini), kalau tidak nomor tercetak tidak bisa diverifikasi.
+      final poBaru = PoOrder(
         id: widget.po.id,
         tanggal: widget.po.tanggal,
         customer: widget.po.customer,
@@ -66,7 +68,8 @@ class _NotaPreviewState extends State<NotaPreview> {
         ongkir: widget.po.ongkir,
         status: widget.po.status,
         kodeAcak: _garam,
-      ));
+      );
+      widget.onChanged?.call(poBaru.copyWith(segel: segelUntuk(poBaru, widget.namaToko)));
     });
   }
 
@@ -101,6 +104,9 @@ class _NotaPreviewState extends State<NotaPreview> {
       ongkir: ongkir.round(),
       status: widget.po.status,
       kodeAcak: widget.po.kodeAcak,
+      // SEGEL jangan dibuang: _poNow dipakai _apply + share PDF.
+      // Kalau segel hilang (''), PO bersegel jadi terbaca 'belum bersegel'.
+      segel: widget.po.segel,
     );
   }
 
@@ -233,6 +239,10 @@ class _NotaPreviewState extends State<NotaPreview> {
   Widget build(BuildContext context) {
     final po = _poNow;
     final h = hitungPO(po);
+    // Verifikasi PO yang MASUK (widget.po), bukan hasil edit di Preview.
+    // Edit Diskon/DP/Ongkir di sini adalah edit sah lewat aplikasi,
+    // jadi tidak boleh memicu papan merah.
+    final blokir = widget.tampilkanBlokir || !segelCocok(widget.po, widget.namaToko);
     final telp = po.customer.nomorWA.trim();
     final subtotal =
         po.items.fold<double>(0, (a, i) => a + i.qty * i.hargaSatuan);
@@ -401,7 +411,7 @@ class _NotaPreviewState extends State<NotaPreview> {
                 ]),
               ]),
             ]),
-            if (widget.tampilkanBlokir)
+            if (blokir)
               Positioned.fill(child: _papanBlokir()),
           ]),
           const SizedBox(height: 12),
@@ -411,10 +421,13 @@ class _NotaPreviewState extends State<NotaPreview> {
               label: const Text('PDF / Share'),
               // Garam yang SAMA diteruskan ke PDF supaya nomor di PDF
               // persis sama dengan nomor di Preview.
-              onPressed: () => shareNotaPdf(po,
+              // Share = isi editor saat ini adalah sah (edit lewat aplikasi),
+              // jadi segel dihitung ulang dari isi ini sebelum dikirim ke PDF.
+              onPressed: () => shareNotaPdf(
+                  po.copyWith(segel: segelUntuk(po, widget.namaToko)),
                   namaToko: widget.namaToko,
                   garam: _garam,
-                  tampilkanBlokir: widget.tampilkanBlokir),
+                  tampilkanBlokir: blokir),
             ),
           ]),
         ]),
