@@ -31,7 +31,7 @@ import 'package:sqflite/sqflite.dart';
 //                           ingatan variabel yang bisa basi.
 class PoDatabase {
   static const _namaFile = 'po_kalkulator.sqlite';
-  static const _versi = 10; // v4: + nama_barang | v5: + harga_acuan/satuan_angka/op_satuan | v6: + tabel barang & step_draf (draf CEK anti-hilang) | v7: + nomor_wa/dicek di po_tersim | v8: + kolom namaOrang/nomorWA di tabel pelanggan (untuk CustomerNotifier), + satuan di item/log/step_draf, + tabel po_draf (PO aktif anti-hilang) | v9: + harga_list & satuan_per_varian di tabel barang (FIX: Harga Varian 2+ tidak jadi 0 setelah restart) | v10: + chain (JSON TEXT) di po_item_tersimpan, step_draf & po_draf + db_id_revisi di po_draf (FIX: chain POT / + / - / x tidak hilang setelah restart)
+  static const _versi = 11; // v11: + kode_acak & segel di po_tersimpan (FIX: segel faktur tersimpan di DB, tidak hilang setelah restart) | v10: + nama_barang | v5: + harga_acuan/satuan_angka/op_satuan | v6: + tabel barang & step_draf (draf CEK anti-hilang) | v7: + nomor_wa/dicek di po_tersim | v8: + kolom namaOrang/nomorWA di tabel pelanggan (untuk CustomerNotifier), + satuan di item/log/step_draf, + tabel po_draf (PO aktif anti-hilang) | v9: + harga_list & satuan_per_varian di tabel barang (FIX: Harga Varian 2+ tidak jadi 0 setelah restart) | v10: + chain (JSON TEXT) di po_item_tersimpan, step_draf & po_draf + db_id_revisi di po_draf (FIX: chain POT / + / - / x tidak hilang setelah restart)
 
   Future<Database>? _dbFuture;
 
@@ -54,6 +54,10 @@ class PoDatabase {
             'total REAL NOT NULL, '
             'nomor_wa TEXT NOT NULL DEFAULT \'\', '
             'dicek INTEGER NOT NULL DEFAULT 0, '
+            // v11: garam + segel faktur. Tanpa 2 kolom ini, segel hanya
+            // hidup di memori -> hilang setelah restart aplikasi.
+            'kode_acak TEXT NOT NULL DEFAULT \'\', '
+            'segel TEXT NOT NULL DEFAULT \'\', '
             'dibuat_pada INTEGER NOT NULL)',
           );
           await db.execute(
@@ -332,6 +336,20 @@ class PoDatabase {
                   "ALTER TABLE barang ADD COLUMN satuan_per_varian TEXT NOT NULL DEFAULT '[]'");
             } catch (_) {}
           }
+          if (oldVersion < 11) {
+            // v11: DB lama tidak punya kolom kode_acak & segel -> tambah,
+            // jangan hapus tabel / jangan hapus data lama. PO lama yang
+            // tersimpan sebelum v11 memang belum punya segel -> segel ''
+            // -> dianggap masih asli sampai disimpan ulang lewat aplikasi.
+            try {
+              await db.execute(
+                  "ALTER TABLE po_tersimpan ADD COLUMN kode_acak TEXT NOT NULL DEFAULT ''");
+            } catch (_) {}
+            try {
+              await db.execute(
+                  "ALTER TABLE po_tersimpan ADD COLUMN segel TEXT NOT NULL DEFAULT ''");
+            } catch (_) {}
+          }
         });
   }
 
@@ -378,6 +396,9 @@ class PoDatabase {
         "total": (r['total'] as num).toDouble(),
         "nomorWA": r['nomor_wa'] ?? '',
         "dicek": (r['dicek'] as num?)?.toInt() ?? 0,
+        // v11: garam + segel ikut dimuat (DB lama -> '' / '').
+        "kodeAcak": r['kode_acak'] ?? '',
+        "segel": r['segel'] ?? '',
         "items": items
             .map((e) => {
                   "item": e['item'],
@@ -409,6 +430,8 @@ class PoDatabase {
     required List<Map<String, dynamic>> items,
     String nomorWA = '',
     bool dicek = false,
+    String kodeAcak = '',
+    String segel = '',
   }) async {
     final db = await _database;
     final id = await db.insert('po_tersimpan', {
@@ -418,6 +441,8 @@ class PoDatabase {
       'total': total,
       'nomor_wa': nomorWA,
       'dicek': dicek ? 1 : 0,
+      'kode_acak': kodeAcak,
+      'segel': segel,
       'dibuat_pada': DateTime.now().millisecondsSinceEpoch,
     });
     await _tulisItems(db, id, items);
@@ -432,11 +457,13 @@ class PoDatabase {
     required List<Map<String, dynamic>> items,
     String nomorWA = '',
     bool dicek = false,
+    String kodeAcak = '',
+    String segel = '',
   }) async {
     final db = await _database;
     await db.update(
         'po_tersimpan',
-        {'tanggal': tanggal, 'pelanggan': pelanggan, 'total': total, 'nomor_wa': nomorWA, 'dicek': dicek ? 1 : 0},
+        {'tanggal': tanggal, 'pelanggan': pelanggan, 'total': total, 'nomor_wa': nomorWA, 'dicek': dicek ? 1 : 0, 'kode_acak': kodeAcak, 'segel': segel},
         where: 'id = ?', whereArgs: [id]);
     await db.delete('po_item_tersimpan', where: 'po_id = ?', whereArgs: [id]);
     await _tulisItems(db, id, items);
