@@ -49,6 +49,10 @@ abstract class PoOrder with _$PoOrder {
     // tiap kali PDF dibuat ulang. Default '' = PO lama yang belum diamankan;
     // Preview akan mengisinya sekali lewat onChanged (lihat nota_preview.dart).
     @Default('') String kodeAcak,
+    // SEGEL: cek yang disimpan saat PO dibuat/disimpan (lihat nota_hash.dart).
+    // Preview/PDF membandingkan segel ini dengan hitungan ulang dari isi.
+    // Cocok = ASLI, tidak cocok = SUDAH DIUBAH -> watermark + papan merah.
+    @Default('') String segel,
   }) = _PoOrder;
 
   factory PoOrder.fromJson(Map<String, dynamic> j) => _$PoOrderFromJson(j);
