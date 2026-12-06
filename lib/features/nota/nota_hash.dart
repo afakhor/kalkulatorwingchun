@@ -1,82 +1,75 @@
-// nota_hash.dart — LOGIKA PENGAMAN FAKTUR (garam acak + cek hash + verifikasi)
-// File BARU. Tidak mengubah file lain. Dipakai nota_pdf.dart + nota_preview.dart.
+// nota_hash.dart — SEGEL FAKTUR (kunci + garam + cek)
+// Cara kerja:
+//  - Saat PO dibuat/disimpan lewat aplikasi -> segel dihitung dari isi PO, disimpan di po.segel.
+//  - Saat Preview/PDF dibuka -> segel dihitung ulang dari isi yang tampil,
+//    dibandingkan dengan po.segel. Cocok = ASLI. Tidak cocok = SUDAH DIUBAH.
+//  - Nomor yang tercetak = id PO + garam + cek, contoh: B.W - 000001B.I-M9EP-8030
+//  - KOP (nama toko) ikut masuk hitungan segel, jadi ganti KOP = segel berubah.
 //
-// CARA KERJA:
-// 1. Tiap faktur dibuat -> acakGaram() mengacak 4 karakter baru (garam).
-// 2. cek = 4 karakter pertama HMAC(kunci, garam + seluruh isi faktur).
-// 3. Nomor tercetak = 'B.W - 000001B.I-GARAM-CEK', contoh 'B.W - 000001B.I-M9EP-8030'.
-// 4. Verifikasi: baca garam + cek dari nomor tercetak -> hitung ulang dari isi
-//    faktur -> bandingkan. Sama = asli, beda = sudah diubah.
-// PENTING: garam harus DISIMPAN di PoOrder (field kodeAcak) supaya nomor faktur
-// TIDAK berubah tiap kali PDF dibuat ulang. Lihat po_models.dart di bawah.
+// PENTING: tanda tangan fungsi di sini HARUS sama dengan pemanggilnya:
+//   nota_pdf.dart     -> nomorAman(po, garam, namaToko)
+//   nota_preview.dart -> nomorAman(po, _garam, widget.namaToko)
+//   home_daftar_po    -> segelUntuk(po) / segelUntuk(po, namaToko)
 
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
-import '../../core/formatter.dart';
-import '../calculator/po_calculator.dart';
-import '../po/po_models.dart';
+import 'po_models.dart';
 
-// KUNCI RAHASIA — hanya ada di aplikasi, JANGAN pernah dicetak di faktur.
-// Ganti dengan kunci punyamu sendiri yang panjang. Siapa pun yang tahu kunci
-// ini bisa menghitung cek palsu, jadi jangan dibagikan.
-const _kunciRahasia = 'ganti-dengan-kunci-rahasia-panjang-milik-toko';
+/// GANTI dengan kunci rahasia panjang milik toko. Jangan dibagikan.
+/// Kunci ini yang membuat orang lain tidak bisa membuat segel palsu
+/// walaupun mereka tahu rumusnya.
+const String kunciRahasiaToko = 'ganti-dengan-kunci-rahasia-panjang-milik-toko';
 
-// Acak garam 4 karakter. Huruf yang mudah salah baca dibuang:
-// tanpa 0/O (nol/huruf O) dan tanpa 1/I/L (satu/huruf I/huruf L).
+/// Garam 4 karakter, diacak sekali per PO. Contoh: M9EP
 String acakGaram() {
-  const huruf = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  final r = Random.secure();
-  return List.generate(4, (_) => huruf[r.nextInt(huruf.length)]).join();
+  const huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  final acak = Random.secure();
+  return List.generate(4, (_) => huruf[acak.nextInt(huruf.length)]).join();
 }
 
-// Rangkaian barang untuk hash. Pakai nilai MENTAH (bukan teks tercetak),
-// supaya PDF dan Preview menghitung nilai yang persis sama.
-String _barangUntukHash(PoOrder po) {
-  return po.items.map((i) {
-    final sub = i.qty * i.hargaSatuan - i.diskonItem;
-    return '${i.namaBarang}|${i.qty}|${i.satuan}|${i.hargaSatuan}|$sub';
-  }).join(';');
+/// Isi yang ikut dihitung segelnya. Kalau 1 huruf saja berubah -> cek berubah.
+/// Field diambil dari PoOrder ASLI: customer object + PoItem (namaBarang/qty/hargaSatuan).
+String _isiUntukSegel(PoOrder po, String namaToko) {
+  final barang = po.items
+      .map((e) => '${e.namaBarang}|${e.qty}|${e.hargaSatuan}|${e.satuan}|${e.variasi}|${e.diskonItem}')
+      .join(';');
+  return '${po.kodeAcak}|$namaToko|${po.id}|${po.tanggal.toIso8601String()}|'
+      '${po.customer.namaOrang}|${po.customer.nomorWA}|${po.customer.alamat}|'
+      '$barang|${po.diskonTotal}|${po.ongkir}|${po.dp}|${po.catatan}';
 }
 
-// Hitung 4 karakter cek dari garam + SELURUH isi faktur yang tercetak.
-// Yang masuk hitungan = yang tercetak di faktur: KOP, nomor, total, nama,
-// telp, tanggal, barang, catatan. Catatan dipakai mentah (po.catatan), karena
-// teks pengganti kalau catatan kosong beda antara PDF dan Preview.
-String hitungCek({
-  required String garam,
-  required String namaToko,
-  required PoOrder po,
-}) {
-  final h = hitungPO(po);
-  final telp = po.customer.nomorWA.trim();
-  final data =
-      '$garam|$namaToko|${po.id}|${h.totalAkhir}|${po.customer.namaOrang}|$telp|${formatTanggal(po.tanggal)}|${_barangUntukHash(po)}|${po.catatan}';
-  final hmac = Hmac(sha256, utf8.encode(_kunciRahasia));
-  return hmac.convert(utf8.encode(data)).toString().substring(0, 4).toUpperCase();
+/// Cek 4 karakter dari isi PO + garam + kunci. Contoh: 8030
+String hitungCek(PoOrder po, [String namaToko = 'BASKORO WINGCHUN']) {
+  final hmac = Hmac(sha256, utf8.encode(kunciRahasiaToko));
+  final hasil = hmac.convert(utf8.encode(_isiUntukSegel(po, namaToko)));
+  return hasil.toString().substring(0, 4).toUpperCase();
 }
 
-// Nomor faktur lengkap yang tercetak: 'B.W - 000001B.I-GARAM-CEK'.
-String nomorAman(PoOrder po, String garam, String namaToko) {
-  return '${po.id}-$garam-${hitungCek(garam: garam, namaToko: namaToko, po: po)}';
+/// Segel yang disimpan di po.segel saat PO dibuat/disimpan.
+String segelUntuk(PoOrder po, [String namaToko = 'BASKORO WINGCHUN']) =>
+    hitungCek(po, namaToko);
+
+/// Nomor aman yang tercetak di faktur: id + garam + cek.
+/// Cek dihitung dengan garam yang DICETAK (bukan po.kodeAcak), supaya
+/// nomor selalu valid walaupun garam diteruskan dari Preview.
+String nomorAman(PoOrder po, String garam, [String namaToko = 'BASKORO WINGCHUN']) {
+  final poCetak = garam == po.kodeAcak ? po : po.copyWith(kodeAcak: garam);
+  return '${po.id}-$garam-${hitungCek(poCetak, namaToko)}';
 }
 
-// Baca garam + cek dari nomor tercetak. Null kalau formatnya bukan nomor aman.
-({String garam, String cek})? parseNomor(String nomor) {
-  final m = RegExp(r'-([A-Z2-9]{4})-([A-Z2-9]{4})\s*$').firstMatch(nomor.trim());
-  if (m == null) return null;
-  return (garam: m.group(1)!, cek: m.group(2)!);
-}
+/// true = isi masih sama dengan saat disegel (ASLI).
+/// false = isi sudah berubah tanpa lewat simpan aplikasi (SUDAH DIUBAH).
+/// Segel kosong (PO lama sebelum fitur ini) dianggap masih asli,
+/// supaya faktur lamamu tidak tiba-tiba tertutup papan merah.
+bool segelCocok(PoOrder po, [String namaToko = 'BASKORO WINGCHUN']) =>
+    po.segel.isEmpty || po.segel == segelUntuk(po, namaToko);
 
-// Verifikasi: apakah nomor tercetak ini cocok dengan isi PO ini?
-// Dipakai saat memeriksa faktur: kalau false -> tampilkan papan blokir.
-bool verifikasiNomor({
-  required PoOrder po,
-  required String nomorTercetak,
-  required String namaToko,
-}) {
-  final parsed = parseNomor(nomorTercetak);
-  if (parsed == null) return false;
-  final cekUlang = hitungCek(garam: parsed.garam, namaToko: namaToko, po: po);
-  return cekUlang == parsed.cek;
+/// Verifikasi dari nomor tercetak: garam di nomor harus sama dengan
+/// garam PO, dan cek di nomor harus sama dengan cek isi PO saat ini.
+bool verifikasiNomor(String nomor, PoOrder po, [String namaToko = 'BASKORO WINGCHUN']) {
+  final bagian = nomor.split('-');
+  if (bagian.length < 3) return false;
+  if (po.kodeAcak.isNotEmpty && bagian[1] != po.kodeAcak) return false;
+  return bagian.last == hitungCek(po, namaToko);
 }
