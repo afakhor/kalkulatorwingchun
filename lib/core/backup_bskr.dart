@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart'; // PlatformException (picker gagal)
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -80,22 +81,60 @@ class BackupBskr {
   /// atau null kalau pengguna batal. Melempar [FormatException]
   /// kalau file bukan backup .bskr yang valid.
   static Future<Map<String, dynamic>?> pilihFileBskr() async {
-    final hasil = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['bskr'],
-      withData: true,
-    );
+    // KENAPA RESTORE GAGAL (cek 1): FileType.custom + ekstensi asing (.bskr)
+    // tidak dikenal sistem Android di sebagian HP -> file_picker melempar
+    // PlatformException 'Unsupported filter' (lihat screenshot error).
+    // FIX: coba filter .bskr dulu; kalau sistem menolak, jatuh ke
+    // FileType.any lalu ekstensi .bskr dicek manual di bawah.
+    FilePickerResult? hasil;
+    try {
+      hasil = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['bskr'],
+        withData: true,
+      );
+    } on PlatformException {
+      hasil = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        withData: true,
+      );
+    }
     if (hasil == null || hasil.files.isEmpty) return null;
     final picked = hasil.files.single;
-    final isi = picked.bytes != null
-        ? utf8.decode(picked.bytes!)
-        : await File(picked.path!).readAsString();
+    // Cek ekstensi berlaku untuk KEDUA jalur (custom + any).
+    if (!picked.name.toLowerCase().endsWith('.bskr')) {
+      throw const FormatException(
+          'Pilih file backup .bskr (Baskoro Wingchun).');
+    }
+    final isi = await _bacaIsiFile(picked);
     final dec = jsonDecode(isi);
     if (dec is! Map<String, dynamic> || dec['format'] != format) {
       throw const FormatException(
           'File ini bukan backup .bskr Kalkulator PO.');
     }
     return dec;
+  }
+
+  /// Baca isi file hasil picker, 3 jalur berlapis (cek 2):
+  ///  1. bytes (withData: true) — tercepat, tanpa urusan path.
+  ///  2. picked.xFile — bisa baca content:// dari Files / Drive.
+  ///     File(path) GAGAL di path content://, jadi jalur ini wajib ada
+  ///     kalau file dipilih dari Drive / aplikasi Files.
+  ///  3. File(path) — jalur lama, untuk path file biasa.
+  /// Kalau ketiganya gagal, pesan jelas: pilih dari Download / penyimpanan HP.
+  static Future<String> _bacaIsiFile(PlatformFile picked) async {
+    if (picked.bytes != null) return utf8.decode(picked.bytes!);
+    try {
+      return await picked.xFile.readAsString();
+    } catch (_) {}
+    if (picked.path != null) {
+      try {
+        return await File(picked.path!).readAsString();
+      } catch (_) {}
+    }
+    throw const FormatException(
+        'File tidak bisa dibaca. Coba pilih file .bskr dari folder '
+        'Download / penyimpanan HP, bukan dari Drive.');
   }
 
   static String ringkasan(Map<String, dynamic> data) {
@@ -164,6 +203,11 @@ class BackupBskr {
         items: items.map((e) => Map<String, dynamic>.from(e as Map)).toList(),
         nomorWA: '${p['nomorWA'] ?? ''}',
         dicek: p['dicek'] == 1 || p['dicek'] == true,
+        // SEGEL ikut direstore, supaya PO hasil restore tetap terverifikasi
+        // (tanpa 2 baris ini, segel hilang -> PO lama dianggap belum bersegel).
+        // Butuh po_database v11 (kolom kode_acak & segel).
+        kodeAcak: '${p['kodeAcak'] ?? ''}',
+        segel: '${p['segel'] ?? ''}',
       );
     }
 
