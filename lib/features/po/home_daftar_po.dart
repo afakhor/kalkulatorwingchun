@@ -7,6 +7,8 @@ import 'dart:convert';
 import '../../core/formatter.dart';
 import '../../core/po_database.dart';
 import '../../core/backup_bskr.dart';
+import '../nota/nota_hash.dart';
+
 // FIX (chat ini): DaftarOrangPage didefinisikan di 2 library
 // (customer_provider.dart dan daftar_orang_page.dart) -> ambiguous_import.
 // Yang dipakai di file ini (L562) adalah halaman dari daftar_orang_page.dart,
@@ -5036,6 +5038,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       dp: 0,
       catatan: '',
       status: PoStatus.draft,
+      kodeAcak : acakGaram(),
     );
   }
 
