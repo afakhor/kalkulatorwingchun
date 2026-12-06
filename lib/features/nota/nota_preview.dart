@@ -4,6 +4,7 @@ import '../calculator/po_calculator.dart';
 import '../po/po_models.dart';
 import 'nota_hash.dart';
 import 'nota_pdf.dart';
+import 'nota_pengaman.dart';
 
 class NotaPreview extends StatefulWidget {
   final PoOrder po;
