@@ -44,6 +44,11 @@ abstract class PoOrder with _$PoOrder {
     @Default(0) int dp,
     @Default(PoStatus.draft) PoStatus status,
     @Default('') String catatan,
+    // GARAM ACAK pengaman faktur: diacak sekali saat PO dibuat (kodeAcak: acakGaram()).
+    // Disimpan di sini supaya nomor faktur 'B.W - 000001B.I-GARAM-CEK' TIDAK berubah
+    // tiap kali PDF dibuat ulang. Default '' = PO lama yang belum diamankan;
+    // Preview akan mengisinya sekali lewat onChanged (lihat nota_preview.dart).
+    @Default('') String kodeAcak,
   }) = _PoOrder;
 
   factory PoOrder.fromJson(Map<String, dynamic> j) => _$PoOrderFromJson(j);
