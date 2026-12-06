@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import '../po/po_models.dart';
 import '../calculator/po_calculator.dart';
 import '../../core/formatter.dart';
+import 'nota_hash.dart';
 
 // PDF FAKTUR - layout SAMA PERSIS dengan NotaPreview
 // Batch & ED + Disc HAPUS. Harga = Harga ACUAN (Harga Satuan x Unit). No. Telp = No. WA.
@@ -16,10 +17,51 @@ import '../../core/formatter.dart';
 pw.TextStyle _fontAngkaPdf({double size = 10, bool bold = false}) => pw.TextStyle(font: pw.Font.courier(), fontSize: size, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
 String _angkaPdf(num v) => 'Rp ${formatHasil(v.toDouble())}';
 
-Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO WINGCHUN'}) async {
+// PAPAN BLOKIR — hanya tampil kalau tampilkanBlokir = true (verifikasi gagal).
+// Form nota TIDAK diubah: papan ini hanya lapisan di ATAS form, menutupi
+// tabel + catatan + total + tanda tangan (area yang dilingkari merah).
+// Catatan: font bawaan PDF (Helvetica) tidak punya emoji, jadi di PDF emoji
+// 🙏 dan 🔎 diganti teks biasa ('>' ). Di Preview Flutter, emoji tetap tampil.
+pw.Widget _papanBlokirPdf() {
+  const putih = PdfColors.white;
+  final merah = PdfColor.fromInt(0xFFC80000);
+  pw.Widget teks(String t, {double size = 14, bool bold = false}) => pw.Text(
+        t,
+        style: pw.TextStyle(color: putih, fontSize: size, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal),
+        textAlign: pw.TextAlign.center,
+      );
+  return pw.Container(
+    color: merah,
+    padding: const pw.EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+    child: pw.Column(
+      mainAxisAlignment: pw.MainAxisAlignment.center,
+      children: [
+        teks('MOHON MAAF', size: 22, bold: true),
+        pw.SizedBox(height: 8),
+        teks('DEMI KENYAMANAN', size: 13, bold: true),
+        teks('& KEAMANAN PENGGUNA,', size: 13, bold: true),
+        teks('FAKTUR INI DILINDUNGI', size: 15, bold: true),
+        teks('THIS INVOICE IS PROTECTED', size: 11, bold: true),
+        pw.SizedBox(height: 12),
+        pw.Container(height: 1, color: putih),
+        pw.SizedBox(height: 12),
+        teks('> minta Faktur Asli ke Toko', size: 12),
+        teks('> mohon hubungi nomor ini: 082111122041', size: 12),
+      ],
+    ),
+  );
+}
+
+Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO WINGCHUN', String? garam, bool tampilkanBlokir = false}) async {
   final h = hitungPO(po);
   final pdf = pw.Document();
   final telp = po.customer.nomorWA.trim();
+  // Nomor aman: 'B.W - 000001B.I-GARAM-CEK'. Garam diprioritaskan dari
+  // parameter (Preview meneruskan garam yang sama supaya nomor di Preview
+  // dan di PDF persis sama), lalu dari po.kodeAcak yang tersimpan.
+  // Kalau tidak ada keduanya, diacak sekali untuk PDF ini.
+  final g = garam ?? (po.kodeAcak.isNotEmpty ? po.kodeAcak : acakGaram());
+  final nomor = nomorAman(po, g, namaToko);
   pdf.addPage(pw.Page(
     build: (c) => pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -39,67 +81,74 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
           ])),
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             pw.Text('Tanggal : ${formatTanggal(po.tanggal)}'),
-            pw.Text('No. Faktur : ${po.id}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+            pw.Text('No. Faktur : $nomor', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
           ]),
         ]),
         pw.SizedBox(height: 12),
-        pw.Table(
-          border: pw.TableBorder.all(width: 0.8),
-          columnWidths: {0: const pw.FixedColumnWidth(32), 1: const pw.FlexColumnWidth(), 2: const pw.FixedColumnWidth(44), 3: const pw.FixedColumnWidth(64), 4: const pw.FixedColumnWidth(110), 5: const pw.FixedColumnWidth(120)},
-          children: [
-            pw.TableRow(children: [
-              for (final t in ['No', 'Nama Barang', 'Qty', 'Satuan', 'Harga', 'Subtotal'])
-                pw.Container(padding: pw.EdgeInsets.all(6), color: PdfColors.grey200, child: pw.Text(t, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12))),
+        // Stack: isi form + (kalau verifikasi gagal) papan blokir di atasnya.
+        pw.Stack(children: [
+          pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Table(
+              border: pw.TableBorder.all(width: 0.8),
+              columnWidths: {0: const pw.FixedColumnWidth(32), 1: const pw.FlexColumnWidth(), 2: const pw.FixedColumnWidth(44), 3: const pw.FixedColumnWidth(64), 4: const pw.FixedColumnWidth(110), 5: const pw.FixedColumnWidth(120)},
+              children: [
+                pw.TableRow(children: [
+                  for (final t in ['No', 'Nama Barang', 'Qty', 'Satuan', 'Harga', 'Subtotal'])
+                    pw.Container(padding: pw.EdgeInsets.all(6), color: PdfColors.grey200, child: pw.Text(t, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12))),
+                ]),
+                ...List.generate(po.items.length, (idx) {
+                  final i = po.items[idx];
+                  final sub = i.qty * i.hargaSatuan - i.diskonItem;
+                  return pw.TableRow(children: [
+                    pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text('${idx + 1}', textAlign: pw.TextAlign.center)),
+                    pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(i.namaBarang)),
+                    pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(formatHasil(i.qty.toDouble()), textAlign: pw.TextAlign.center)),
+                    // FIX gambar (lingkaran oranye): Satuan di PDF diisi, sama seperti Preview.
+                    pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(i.satuan)),
+                    pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(i.hargaSatuan), style: _fontAngkaPdf(size: 10))),
+                    pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(sub), style: _fontAngkaPdf(size: 10))),
+                  ]);
+                }),
+              ],
+            ),
+            pw.SizedBox(height: 8),
+            pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text('Catatan :', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                pw.Text(po.catatan.isEmpty ? 'Terima kasih. Telah berkurang, semoga sehat selalu.' : po.catatan),
+                pw.SizedBox(height: 16),
+              ])),
+              pw.SizedBox(width: 12),
+              pw.SizedBox(width: 220, child: pw.Column(children: [
+                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Total'), pw.Text(_angkaPdf(h.totalAkhir + po.diskonTotal - po.ongkir), style: _fontAngkaPdf(size: 10))]),
+                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Diskon'), pw.Text(_angkaPdf(po.diskonTotal), style: _fontAngkaPdf(size: 10))]),
+                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Pajak'), pw.Text(_angkaPdf(0), style: _fontAngkaPdf(size: 10))]),
+                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Grand Total', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)), pw.Text(_angkaPdf(h.totalAkhir), style: _fontAngkaPdf(size: 12, bold: true))]),
+                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('DP'), pw.Text(_angkaPdf(po.dp), style: _fontAngkaPdf(size: 10))]),
+                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Sisa Bayar'), pw.Text(_angkaPdf(h.sisaBayar), style: _fontAngkaPdf(size: 10))]),
+              ])),
             ]),
-            ...List.generate(po.items.length, (idx) {
-              final i = po.items[idx];
-              final sub = i.qty * i.hargaSatuan - i.diskonItem;
-              return pw.TableRow(children: [
-                pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text('${idx + 1}', textAlign: pw.TextAlign.center)),
-                pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(i.namaBarang)),
-                pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(formatHasil(i.qty.toDouble()), textAlign: pw.TextAlign.center)),
-                // FIX gambar (lingkaran oranye): Satuan di PDF diisi, sama seperti Preview.
-                pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(i.satuan)),
-                pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(i.hargaSatuan), style: _fontAngkaPdf(size: 10))),
-                pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(sub), style: _fontAngkaPdf(size: 10))),
-              ]);
-            }),
-          ],
-        ),
-        pw.SizedBox(height: 8),
-        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text('Catatan :', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-            pw.Text(po.catatan.isEmpty ? 'Terima kasih. Telah berkurang, semoga sehat selalu.' : po.catatan),
-            pw.SizedBox(height: 16),
-          ])),
-          pw.SizedBox(width: 12),
-          pw.SizedBox(width: 220, child: pw.Column(children: [
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Total'), pw.Text(_angkaPdf(h.totalAkhir + po.diskonTotal - po.ongkir), style: _fontAngkaPdf(size: 10))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Diskon'), pw.Text(_angkaPdf(po.diskonTotal), style: _fontAngkaPdf(size: 10))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Pajak'), pw.Text(_angkaPdf(0), style: _fontAngkaPdf(size: 10))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Grand Total', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)), pw.Text(_angkaPdf(h.totalAkhir), style: _fontAngkaPdf(size: 12, bold: true))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('DP'), pw.Text(_angkaPdf(po.dp), style: _fontAngkaPdf(size: 10))]),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Sisa Bayar'), pw.Text(_angkaPdf(h.sisaBayar), style: _fontAngkaPdf(size: 10))]),
-          ])),
+            pw.SizedBox(height: 12),
+            // FIX gambar (lingkaran biru): blok tanda tangan di PDF, sama seperti Preview.
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+              children: [
+                pw.Column(children: [
+                  pw.Text('Penerima,'),
+                  pw.SizedBox(height: 28),
+                  pw.Text('( ..................... )'),
+                ]),
+                pw.Column(children: [
+                  pw.Text('Hormat Kami,'),
+                  pw.SizedBox(height: 28),
+                  pw.Text('( $namaToko )'),
+                ]),
+              ],
+            ),
+          ]),
+          if (tampilkanBlokir)
+            pw.Positioned(top: 0, left: 0, right: 0, bottom: 0, child: _papanBlokirPdf()),
         ]),
-        pw.SizedBox(height: 12),
-        // FIX gambar (lingkaran biru): blok tanda tangan di PDF, sama seperti Preview.
-        pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
-          children: [
-            pw.Column(children: [
-              pw.Text('Penerima,'),
-              pw.SizedBox(height: 28),
-              pw.Text('( ..................... )'),
-            ]),
-            pw.Column(children: [
-              pw.Text('Hormat Kami,'),
-              pw.SizedBox(height: 28),
-              pw.Text('( $namaToko )'),
-            ]),
-          ],
-        ),
       ],
     ),
   ));
@@ -111,9 +160,9 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
 // FIX SHARE WA PDF: buat file di getTemporaryDirectory, pakai Share.shareXFiles
 // Jangan pakai path_provider getApplicationDocumentsDirectory yang kadang WA tidak bisa baca,
 // dan jangan pakai Share.share (teks) untuk PDF.
-Future<void> shareNotaPdf(PoOrder po, {String namaToko = 'BASKORO WINGCHUN'}) async {
+Future<void> shareNotaPdf(PoOrder po, {String namaToko = 'BASKORO WINGCHUN', String? garam, bool tampilkanBlokir = false}) async {
   final dir = await getTemporaryDirectory();
-  final file = await buatPDFNota(po, dir, namaToko: namaToko);
+  final file = await buatPDFNota(po, dir, namaToko: namaToko, garam: garam, tampilkanBlokir: tampilkanBlokir);
   // Pastikan file benar-benar ada sebelum share
   if (!await file.exists()) throw Exception('PDF gagal dibuat');
   await Share.shareXFiles(
