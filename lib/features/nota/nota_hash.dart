@@ -14,7 +14,7 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
-import 'po_models.dart';
+import '../po/po_models.dart';
 
 /// GANTI dengan kunci rahasia panjang milik toko. Jangan dibagikan.
 /// Kunci ini yang membuat orang lain tidak bisa membuat segel palsu
