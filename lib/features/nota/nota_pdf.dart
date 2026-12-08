@@ -86,6 +86,39 @@ pw.Widget _microPdf(String teks) => pw.Text(
       style: pw.TextStyle(fontSize: 3.2, color: PdfColor.fromInt(0xFF6B7F99)),
     );
 
+// Lapis 5: PITA CEK — kebaca mata normal (6 pt), warna biru tua.
+pw.Widget _pitaPdf(String teks) => pw.Container(
+      width: double.infinity,
+      padding: const pw.EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+      decoration: pw.BoxDecoration(
+        border: pw.Border.all(color: PdfColor.fromInt(0xFF3A4F6B), width: 0.5),
+      ),
+      child: pw.Text(teks,
+          textAlign: pw.TextAlign.center,
+          style: pw.TextStyle(fontSize: 6, fontWeight: pw.FontWeight.bold, color: PdfColor.fromInt(0xFF3A4F6B))),
+    );
+
+// Lapis 6: TEKS IRIS — tulisan + garis putih tipis yang mengiris hurufnya.
+pw.Widget _irisPdf(pw.Widget teks, int bibit, double size) => pw.Stack(children: [
+      teks,
+      pw.Positioned.fill(
+        child: pw.CustomPaint(
+          painter: (PdfGraphics kanvas, PdfPoint ukuran) {
+            kanvas
+              ..setStrokeColor(PdfColors.white)
+              ..setLineWidth(size * 0.045);
+            for (final g in garisPotong(bibit, ukuran.x, ukuran.y, size / 3.5)) {
+              kanvas.moveTo(g.first.x, g.first.y);
+              for (final t in g.skip(1)) {
+                kanvas.lineTo(t.x, t.y);
+              }
+            }
+            kanvas.strokePath();
+          },
+        ),
+      ),
+    ]);
+
 // Lapis 4: WATERMARK TIPIS — teks miring berulang, opacity 4%, menutupi
 // semua isi faktur (termasuk di atas angka). Mata hampir tidak lihat.
 pw.Widget _watermarkTipisPdf(String teks) => pw.ClipRect(
@@ -131,6 +164,7 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
   // Bahan pengaman visual: teks microtext + watermark dari data faktur ini.
   final micro = teksMicro(namaToko: namaToko, nomor: nomor, total: h.totalAkhir, pelanggan: po.customer.namaOrang, pemisah: _pemisahPdf);
   final wm = teksWatermark(namaToko: namaToko, nomor: nomor, totalRp: _angkaPdf(h.totalAkhir), pemisah: _pemisahPdf);
+  final pita = teksPitaCek(namaToko: namaToko, nomor: nomor, totalRp: _angkaPdf(h.totalAkhir), pelanggan: po.customer.namaOrang, jumlahBarang: po.items.length, pemisah: _pemisahPdf);
   pdf.addPage(pw.Page(
     pageTheme: pw.PageTheme(
       // Lapis 1: guilloche DI BELAKANG isi faktur.
@@ -143,17 +177,19 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
       children: [
         pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text(namaToko, style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
-            pw.Text('BABE INFO', style: const pw.TextStyle(fontSize: 12)),
+            _irisPdf(pw.Text(namaToko, style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)), bibitDari(nomor) + 1, 22),
+            _irisPdf(pw.Text('BABE INFO', style: const pw.TextStyle(fontSize: 12)), bibitDari(nomor) + 2, 12),
           ]),
-          pw.Text('FAKTUR', style: pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold)),
+          _irisPdf(pw.Text('FAKTUR', style: pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold)), bibitDari(nomor) + 3, 28),
         ]),
         pw.SizedBox(height: 4),
         _microPdf(micro), // Lapis 2: microtext di bawah kop
+        pw.SizedBox(height: 2),
+        _pitaPdf(pita), // Lapis 5: pita cek di bawah kop
         pw.SizedBox(height: 8),
         pw.Row(children: [
           pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text('Nama Pelanggan : ${po.customer.namaOrang}'),
+            _irisPdf(pw.Text('Nama Pelanggan : ${po.customer.namaOrang}'), bibitDari(nomor) + 4, 11),
             if (telp.isNotEmpty) pw.Text('No. Telp : $telp'),
           ])),
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
@@ -204,7 +240,7 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Total'), pw.Text(_angkaPdf(h.totalAkhir + po.diskonTotal - po.ongkir), style: _fontAngkaPdf(size: 10))]),
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Diskon'), pw.Text(_angkaPdf(po.diskonTotal), style: _fontAngkaPdf(size: 10))]),
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Pajak'), pw.Text(_angkaPdf(0), style: _fontAngkaPdf(size: 10))]),
-                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Grand Total', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)), pw.Text(_angkaPdf(h.totalAkhir), style: _fontAngkaPdf(size: 12, bold: true))]),
+                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Grand Total', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)), _irisPdf(pw.Text(_angkaPdf(h.totalAkhir), style: _fontAngkaPdf(size: 12, bold: true)), bibitDari(nomor) + 5, 12)]),
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('DP'), pw.Text(_angkaPdf(po.dp), style: _fontAngkaPdf(size: 10))]),
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Sisa Bayar'), pw.Text(_angkaPdf(h.sisaBayar), style: _fontAngkaPdf(size: 10))]),
               ])),
@@ -214,6 +250,8 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
             pw.Text('Terbilang : # ${terbilangRupiah(h.totalAkhir)} #', style: pw.TextStyle(fontSize: 9, fontStyle: pw.FontStyle.italic)),
             pw.SizedBox(height: 4),
             _microPdf(micro), // Lapis 2: microtext di atas tanda tangan
+            pw.SizedBox(height: 2),
+            _pitaPdf(pita), // Lapis 5: pita cek di atas tanda tangan
             pw.SizedBox(height: 8),
             // FIX gambar (lingkaran biru): blok tanda tangan di PDF, sama seperti Preview.
             pw.Row(
