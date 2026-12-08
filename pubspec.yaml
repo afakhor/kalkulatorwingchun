@@ -27,6 +27,15 @@ dependencies:
   audioplayers: ^6.1.0
   sqflite: ^2.4.2
   path: ^1.9.1
+  path_provider: ^2.1.5
+  # FIX CI analyze 08 Des: 3 package ini DIPAKAI kode tapi belum terdaftar
+  # di pubspec, jadi analyze error uri_does_not_exist / undefined_class:
+  # - file_picker  -> lib/core/backup_bskr.dart (restore .bskr)
+  # - crypto       -> lib/features/nota/nota_hash.dart (HMAC segel)
+  # - path_provider-> lib/core/backup_bskr.dart + lib/features/nota/nota_pdf.dart
+  # Tanpa ini, pub get lolos tapi analyze gagal. Dependency lain tidak diubah.
+  file_picker: ^8.1.0
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:
