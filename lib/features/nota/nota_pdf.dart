@@ -8,6 +8,7 @@ import '../calculator/po_calculator.dart';
 import '../../core/formatter.dart';
 import 'nota_hash.dart';
 import 'nota_pengaman.dart';
+import 'nota_pola_aman.dart';
 
 // PDF FAKTUR - layout SAMA PERSIS dengan NotaPreview
 // Batch & ED + Disc HAPUS. Harga = Harga ACUAN (Harga Satuan x Unit). No. Telp = No. WA.
@@ -53,6 +54,66 @@ pw.Widget _papanBlokirPdf() {
   );
 }
 
+// ===========================================================================
+// PENGAMAN VISUAL PDF (bahan dari nota_pola_aman.dart, sama dengan Preview)
+// Catatan: font PDF bawaan (Helvetica) cuma kenal huruf Latin dasar,
+// jadi pemisah '•' diganti '·' di PDF supaya tidak error.
+// ===========================================================================
+const _pemisahPdf = '·';
+
+// Lapis 1: GUILLOCHE — garis lengkung biru muda tipis di belakang halaman.
+pw.Widget _guillochePdf(int bibit) => pw.CustomPaint(
+      painter: (PdfGraphics kanvas, PdfPoint ukuran) {
+        kanvas
+          ..setStrokeColor(PdfColor.fromInt(0xFFC9D8EA))
+          ..setLineWidth(0.3);
+        for (final garis in polaGuilloche(bibit, ukuran.x, ukuran.y)) {
+          kanvas.moveTo(garis.first.x, garis.first.y);
+          for (final t in garis.skip(1)) {
+            kanvas.lineTo(t.x, t.y);
+          }
+        }
+        kanvas.strokePath();
+      },
+    );
+
+// Lapis 2: MICROTEXT — garis pemisah yang sebenarnya tulisan 3,2 pt.
+pw.Widget _microPdf(String teks) => pw.Text(
+      ulangi(teks, 600),
+      maxLines: 1,
+      softWrap: false,
+      overflow: pw.TextOverflow.clip,
+      style: pw.TextStyle(fontSize: 3.2, color: PdfColor.fromInt(0xFF6B7F99)),
+    );
+
+// Lapis 4: WATERMARK TIPIS — teks miring berulang, opacity 4%, menutupi
+// semua isi faktur (termasuk di atas angka). Mata hampir tidak lihat.
+pw.Widget _watermarkTipisPdf(String teks) => pw.ClipRect(
+      child: pw.OverflowBox(
+        maxWidth: 1400,
+        maxHeight: 1400,
+        child: pw.Opacity(
+          opacity: 0.04,
+          child: pw.Transform.rotate(
+            angle: 0.5,
+            child: pw.Column(children: [
+              for (var i = 0; i < 46; i++)
+                pw.Padding(
+                  padding: pw.EdgeInsets.only(left: (i % 2) * 70.0, bottom: 14),
+                  child: pw.Text(
+                    ulangi(teks, 260),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: pw.TextOverflow.clip,
+                    style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColor.fromInt(0xFF1A2A44)),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+
 Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO WINGCHUN', String? garam, bool tampilkanBlokir = false}) async {
   final h = hitungPO(po);
   final pdf = pw.Document();
@@ -67,7 +128,16 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
   // dengan isinya (PO hasil edit liar / restore dari file yang diubah).
   // Pemanggil tidak perlu lagi mengoper tampilkanBlokir.
   final blokir = tampilkanBlokir || !segelCocok(po, namaToko);
+  // Bahan pengaman visual: teks microtext + watermark dari data faktur ini.
+  final micro = teksMicro(namaToko: namaToko, nomor: nomor, total: h.totalAkhir, pelanggan: po.customer.namaOrang, pemisah: _pemisahPdf);
+  final wm = teksWatermark(namaToko: namaToko, nomor: nomor, totalRp: _angkaPdf(h.totalAkhir), pemisah: _pemisahPdf);
   pdf.addPage(pw.Page(
+    pageTheme: pw.PageTheme(
+      // Lapis 1: guilloche DI BELAKANG isi faktur.
+      buildBackground: (c) => pw.FullPage(ignoreMargins: true, child: _guillochePdf(bibitDari(nomor))),
+      // Lapis 4: watermark tipis DI DEPAN isi faktur.
+      buildForeground: (c) => pw.FullPage(ignoreMargins: true, child: _watermarkTipisPdf(wm)),
+    ),
     build: (c) => pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -78,7 +148,9 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
           ]),
           pw.Text('FAKTUR', style: pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold)),
         ]),
-        pw.SizedBox(height: 12),
+        pw.SizedBox(height: 4),
+        _microPdf(micro), // Lapis 2: microtext di bawah kop
+        pw.SizedBox(height: 8),
         pw.Row(children: [
           pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             pw.Text('Nama Pelanggan : ${po.customer.namaOrang}'),
@@ -89,7 +161,9 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
             pw.Text('No. Faktur : $nomor', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
           ]),
         ]),
-        pw.SizedBox(height: 12),
+        pw.SizedBox(height: 6),
+        _microPdf(micro), // Lapis 2: microtext di atas tabel
+        pw.SizedBox(height: 6),
         // Stack: isi form + (kalau verifikasi gagal) papan blokir di atasnya.
         pw.Stack(children: [
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
@@ -116,7 +190,9 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
                 }),
               ],
             ),
-            pw.SizedBox(height: 8),
+            pw.SizedBox(height: 3),
+            _microPdf(micro), // Lapis 2: microtext di bawah tabel
+            pw.SizedBox(height: 5),
             pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
                 pw.Text('Catatan :', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
@@ -133,7 +209,12 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text('Sisa Bayar'), pw.Text(_angkaPdf(h.sisaBayar), style: _fontAngkaPdf(size: 10))]),
               ])),
             ]),
-            pw.SizedBox(height: 12),
+            pw.SizedBox(height: 6),
+            // Lapis 3: TERBILANG — total ditulis juga dalam huruf.
+            pw.Text('Terbilang : # ${terbilangRupiah(h.totalAkhir)} #', style: pw.TextStyle(fontSize: 9, fontStyle: pw.FontStyle.italic)),
+            pw.SizedBox(height: 4),
+            _microPdf(micro), // Lapis 2: microtext di atas tanda tangan
+            pw.SizedBox(height: 8),
             // FIX gambar (lingkaran biru): blok tanda tangan di PDF, sama seperti Preview.
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
