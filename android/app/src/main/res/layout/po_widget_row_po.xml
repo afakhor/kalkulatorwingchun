@@ -133,8 +133,6 @@
             android:textSize="13sp"
             android:textColor="#FFFFFF"
             android:gravity="center"
-            android:singleLine="true"
-            android:maxLines="1"
             android:contentDescription="Share PDF ke WA" />
 
         <!-- Hapus: hapus PO tersimpan -->
