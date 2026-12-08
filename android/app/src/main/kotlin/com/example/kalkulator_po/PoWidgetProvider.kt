@@ -93,6 +93,12 @@ class PoWidgetProvider : AppWidgetProvider() {
             val buka = prefs.getStringSet(PREFS_BUKA, emptySet()) ?: emptySet()
             val hal = prefs.getInt(PREFS_HAL, 0)
 
+            // FIX V11: KOSONGKAN DULU daftar_statis sebelum addView.
+            // Launcher kadang "menempel" addView baru di atas baris lama
+            // (layout-nya sama, jadi tidak di-inflate ulang). Tanpa baris ini,
+            // tiap refresh/tap folder baris kastamer & tanggal jadi DOBEL-DOBEL.
+            views.removeAllViews(R.id.daftar_statis)
+
             var tampil = 0
             var kursor = 0
             var halamanAktif = 0
