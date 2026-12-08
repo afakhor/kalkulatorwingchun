@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
 
+# Push baru otomatis membatalkan run lama yang belum selesai (antrean tidak numpuk).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
