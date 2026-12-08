@@ -23,6 +23,41 @@
 //    PoDatabase.simpanDataPelanggan belum punya kolom alamat. Nama + WA
 //    tetap tersimpan di SQLite seperti sebelumnya — tidak ada logika
 //    simpan lama yang diubah, hanya DITAMBAH cache alamat.
+//
+// FIX LINGKARAN HIJAU (auto sinkron / auto complete / auto suggestion):
+// 4. HAPUS class DaftarOrangPage STUB kedua (yang cuma menampilkan teks
+//    'Daftar Orang - cari by namaOrang, bukan ID'). File ini sempat punya
+//    2x class DaftarOrangPage: yang lengkap + stub. Dart melarang 2 class
+//    nama sama dalam 1 file -> compile GAGAL -> HP jalanin APK LAMA yang
+//    isinya masih stub itu. Makanya teks itu terus muncul. Sekarang file
+//    ini hanya punya SATU class DaftarOrangPage (yang lengkap).
+// 5. tambah() sekarang MERGE, bukan timpa mentah: WA / alamat baru yang
+//    KOSONG tidak boleh menghapus WA / alamat lama yang sudah tersimpan.
+//    Ini biang saran muncul tapi selalu 'tanpa WA': history lama kesimpan
+//    lewat CI18 (WA dibuang jadi ''), lalu tiap simpan ulang WA kosong
+//    menimpa WA yang benar. Sekarang sekali WA keisi, tidak hilang lagi.
+// 6. Normalisasi WA: buang spasi / strip / titik, '+62' -> '08', '62' ->
+//    '08'. Jadi '0812 3456 7890', '+62812...', '62812...' dianggap 1
+//    orang yang sama saat dedupe & cari.
+// 7. saranPelanggan(keyword): dipakai dropdown saran di form PO.
+//    Mencari di nama + WA + alamat, urut: (a) nama DIAWALI keyword,
+//    (b) nama MENGANDUNG keyword, (c) WA / alamat mengandung keyword.
+//    'Tanpa Nama' tidak pernah jadi saran.
+// 8. Widget SaranPelangganList: dropdown saran yang dipasang DI BAWAH
+//    kolom Nama Pelanggan di form PO. Tap saran -> isi ketiga kolom
+//    (nama + WA + alamat) sekaligus lewat onPilih.
+// 9. Wiring di home_daftar_po (TIDAK ada di file ini, ditempel di sana):
+//    - Listener kolom Nama: ketik -> tampilkan SaranPelangganList; kalau
+//      cocokPersis(nama) ketemu 1 orang -> isi WA + alamat otomatis.
+//    - Listener kolom WA: ketik -> cariByWA(normalisasiWA(wa)); kalau
+//      ketemu 1 orang -> isi nama + alamat otomatis.
+//    - Listener kolom Alamat: ketik -> cariByAlamat; kalau ketemu 1
+//      orang -> isi nama + WA otomatis.
+//    - Ganti chip PO -> muat pelanggan PO itu ke ketiga kolom.
+//    - Tap 'Orang' -> buka DaftarOrangPage, hasil pop(Customer) ->
+//      isi ketiga kolom + simpan ke history lewat tambah().
+//    - Saat PO tersimpan (=) -> simpan orangnya ke history lewat
+//      tambah() supaya saran makin lengkap, tanpa menimpa WA lama.
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -91,21 +126,70 @@ class CustomerNotifier extends Notifier<List<Customer>> {
     } catch (_) {}
   }
 
+  // --- Normalisasi & dedupe (FIX lingkaran hijau, point 6) ---
+  // '0812 3456 7890', '+62812-3456-7890', '6281234567890' -> '081234567890'.
+  static String normalisasiWA(String wa) {
+    var d = wa.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (d.startsWith('+62')) d = '0${d.substring(3)}';
+    if (d.startsWith('62') && d.length > 10) d = '0${d.substring(2)}';
+    return d;
+  }
+
+  // Dua nama dianggap sama kalau sudah di-trim + huruf kecilnya sama.
+  static String _kunciNama(String nama) => nama.trim().toLowerCase();
+
+  // Cari orang yang SAMA dengan [c]: id sama, ATAU nama sama (case-insens),
+  // ATAU WA-nya sama setelah dinormalisasi. WA dipakai karena 1 orang
+  // bisa ketik namanya beda-beda ('Karomah' / 'KAROMAH' / 'Bu Karomah').
+  int _cariIndexSama(Customer c) {
+    final waBaru = normalisasiWA(c.nomorWA);
+    for (var i = 0; i < state.length; i++) {
+      final e = state[i];
+      if (c.id.trim().isNotEmpty && e.id == c.id.trim()) return i;
+      if (_kunciNama(e.namaOrang) == _kunciNama(c.namaOrang)) return i;
+      final waLama = normalisasiWA(e.nomorWA);
+      if (waBaru.isNotEmpty && waLama.isNotEmpty && waBaru == waLama) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   Future<void> tambah(Customer c) async {
     final namaTrim = c.namaOrang.trim();
     if (namaTrim.isEmpty) return;
-    final item = Customer(
-      id: c.id.trim().isEmpty
-          ? DateTime.now().microsecondsSinceEpoch.toString()
-          : c.id.trim(),
-      namaOrang: namaTrim,
-      nomorWA: c.nomorWA.trim(),
-      alamat: c.alamat.trim(),
-    );
+    // 'Tanpa Nama' bukan orang beneran: jangan masuk history, kalau tidak
+    // saran selalu penuh 'Tanpa Nama' dan auto-lengkap tidak pernah jalan.
+    if (_kunciNama(namaTrim) == 'tanpa nama') return;
+    final waBaru = normalisasiWA(c.nomorWA.trim());
+    final alamatBaru = c.alamat.trim();
 
-    final idxLama = state.indexWhere(
-      (e) => e.id == item.id || e.namaOrang.toLowerCase() == namaTrim.toLowerCase(),
-    );
+    // MERGE (FIX lingkaran hijau, point 5): kalau orang sudah ada, field
+    // baru yang KOSONG tidak boleh menghapus field lama yang sudah terisi.
+    // Field baru yang TERISI menimpa yang lama. Nama yang diketik terakhir
+    // yang dipakai (tulisan terbaru dianggap paling benar).
+    final idxLama = _cariIndexSama(Customer(
+      id: c.id.trim(),
+      namaOrang: namaTrim,
+      nomorWA: waBaru,
+      alamat: alamatBaru,
+    ));
+    final item = idxLama >= 0
+        ? Customer(
+            id: state[idxLama].id,
+            namaOrang: namaTrim,
+            nomorWA: waBaru.isNotEmpty ? waBaru : state[idxLama].nomorWA,
+            alamat: alamatBaru.isNotEmpty ? alamatBaru : state[idxLama].alamat,
+          )
+        : Customer(
+            id: c.id.trim().isEmpty
+                ? DateTime.now().microsecondsSinceEpoch.toString()
+                : c.id.trim(),
+            namaOrang: namaTrim,
+            nomorWA: waBaru,
+            alamat: alamatBaru,
+          );
+
     if (idxLama >= 0) {
       final salinan = [...state];
       salinan[idxLama] = item;
@@ -161,9 +245,11 @@ class CustomerNotifier extends Notifier<List<Customer>> {
   }
 
   List<Customer> cariByWA(String wa) {
-    final k = wa.trim();
+    final k = normalisasiWA(wa.trim());
     if (k.isEmpty) return [];
-    return state.where((c) => c.nomorWA.trim().contains(k)).toList();
+    return state
+        .where((c) => normalisasiWA(c.nomorWA).contains(k))
+        .toList();
   }
 
   List<Customer> cariByAlamat(String alamat) {
@@ -171,189 +257,59 @@ class CustomerNotifier extends Notifier<List<Customer>> {
     if (k.isEmpty) return [];
     return state.where((c) => c.alamat.toLowerCase().contains(k)).toList();
   }
+
+  // --- Auto sinkron / auto complete / auto suggestion (lingkaran hijau) ---
+
+  // Saran untuk dropdown di form PO. Cari di nama + WA + alamat.
+  // Urut: nama DIAWALI keyword dulu, baru nama MENGANDUNG keyword, baru
+  // WA / alamat mengandung keyword. 'Tanpa Nama' tidak pernah jadi saran.
+  List<Customer> saranPelanggan(String keyword) {
+    final k = keyword.trim().toLowerCase();
+    final kWa = normalisasiWA(keyword.trim());
+    if (k.isEmpty) return [];
+    final pool = state.where((c) => _kunciNama(c.namaOrang) != 'tanpa nama');
+    final diawali = <Customer>[];
+    final mengandungNama = <Customer>[];
+    final mengandungLain = <Customer>[];
+    for (final c in pool) {
+      final nama = c.namaOrang.toLowerCase();
+      if (nama.startsWith(k)) {
+        diawali.add(c);
+      } else if (nama.contains(k)) {
+        mengandungNama.add(c);
+      } else if (c.alamat.toLowerCase().contains(k) ||
+          (kWa.isNotEmpty && normalisasiWA(c.nomorWA).contains(kWa))) {
+        mengandungLain.add(c);
+      }
+    }
+    return [...diawali, ...mengandungNama, ...mengandungLain];
+  }
+
+  // Cocok persis 1 orang dari nama yang diketik di form PO. Dipakai
+  // listener kolom Nama: kalau ketemu, WA + alamat terisi otomatis.
+  Customer? cocokPersis(String nama) {
+    final k = _kunciNama(nama);
+    if (k.isEmpty || k == 'tanpa nama') return null;
+    for (final c in state) {
+      if (_kunciNama(c.namaOrang) == k) return c;
+    }
+    return null;
+  }
+
+  // Cocok persis 1 orang dari WA yang diketik. Dipakai listener kolom WA:
+  // kalau ketemu, nama + alamat terisi otomatis.
+  Customer? cocokPersisWA(String wa) {
+    final k = normalisasiWA(wa);
+    if (k.isEmpty) return null;
+    for (final c in state) {
+      if (normalisasiWA(c.nomorWA).isNotEmpty &&
+          normalisasiWA(c.nomorWA) == k) {
+        return c;
+      }
+    }
+    return null;
+  }
 }
 
 final customerProvider =
     NotifierProvider<CustomerNotifier, List<Customer>>(CustomerNotifier.new);
-
-// ==========================================================================
-// Daftar Orang — history [nama pelanggan] [nomor WA] [alamat].
-// Tap list = pilih orang itu untuk ditambahkan ke PO yang sedang jadi
-// status (PO terpilih = yang dilingkari putih / chip PO yang aktif).
-// Halaman ini hanya MEMILIH + MENAMBAH orang; tidak membuat PO baru,
-// tidak mengubah logika PO apa pun.
-// ==========================================================================
-class DaftarOrangPage extends ConsumerStatefulWidget {
-  const DaftarOrangPage({super.key});
-
-  @override
-  ConsumerState<DaftarOrangPage> createState() => _DaftarOrangPageState();
-}
-
-class _DaftarOrangPageState extends ConsumerState<DaftarOrangPage> {
-  final _cariC = TextEditingController();
-  final _namaC = TextEditingController();
-  final _waC = TextEditingController();
-  final _alamatC = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _cariC.dispose();
-    _namaC.dispose();
-    _waC.dispose();
-    _alamatC.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final daftar = ref.watch(customerProvider);
-    final q = _query.trim().toLowerCase();
-    final tampil = q.isEmpty
-        ? daftar
-        : daftar.where((c) {
-            return c.namaOrang.toLowerCase().contains(q) ||
-                c.nomorWA.toLowerCase().contains(q) ||
-                c.alamat.toLowerCase().contains(q);
-          }).toList();
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Daftar Orang'),
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Cari history orang: ketik nama / WA / alamat.
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: TextField(
-              controller: _cariC,
-              decoration: const InputDecoration(
-                hintText: 'Cari nama / WA / alamat...',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.search),
-              ),
-              onChanged: (v) => setState(() => _query = v),
-            ),
-          ),
-          // Tambah orang baru ke history: [nama] [WA] [alamat].
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _namaC,
-                        decoration: const InputDecoration(
-                          labelText: 'Nama Pelanggan',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _waC,
-                        keyboardType: TextInputType.phone,
-                        decoration: const InputDecoration(
-                          labelText: 'Nomor WA (08...)',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _alamatC,
-                  decoration: const InputDecoration(
-                    labelText: 'Alamat',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.person_add, size: 18),
-                    label: const Text('Tambah Orang'),
-                    onPressed: () {
-                      final nama = _namaC.text.trim();
-                      if (nama.isEmpty) return;
-                      ref.read(customerProvider.notifier).tambah(Customer(
-                            id: '',
-                            namaOrang: nama,
-                            nomorWA: _waC.text.trim(),
-                            alamat: _alamatC.text.trim(),
-                          ));
-                      _namaC.clear();
-                      _waC.clear();
-                      _alamatC.clear();
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(12, 12, 12, 4),
-            child: Text(
-              'Tap list untuk pilih orang ini ke PO yang sedang jadi status.',
-              style: TextStyle(fontSize: 11, color: Colors.grey),
-            ),
-          ),
-          // History orang: tiap baris = [nama] [nomor WA] [alamat].
-          Expanded(
-            child: tampil.isEmpty
-                ? const Center(
-                    child: Text('Belum ada orang. Tambah di atas.'),
-                  )
-                : ListView.builder(
-                    itemCount: tampil.length,
-                    itemBuilder: (_, i) {
-                      final c = tampil[i];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          child: Text(
-                            c.namaOrang.isEmpty
-                                ? '?'
-                                : c.namaOrang[0].toUpperCase(),
-                          ),
-                        ),
-                        // Tap list = pilih orang ini untuk PO yang
-                        // sedang jadi status (lingkaran putih).
-                        onTap: () => Navigator.of(context).pop(c),
-                        title: Text(
-                          c.namaOrang,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (c.nomorWA.isNotEmpty) Text(c.nomorWA),
-                            if (c.alamat.isNotEmpty) Text(c.alamat),
-                          ],
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete,
-                              size: 20, color: Colors.red),
-                          onPressed: () => ref
-                              .read(customerProvider.notifier)
-                              .hapus(c.id),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
