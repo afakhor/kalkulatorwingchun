@@ -449,6 +449,7 @@ class _NotaPreviewState extends State<NotaPreview> {
                   3: FixedColumnWidth(44),
                   4: FixedColumnWidth(68),
                   5: FixedColumnWidth(74),
+                  6: FlexColumnWidth(0.8),
                 },
                 children: [
                   TableRow(children: [
@@ -458,7 +459,8 @@ class _NotaPreviewState extends State<NotaPreview> {
                       'Qty',
                       'Satuan',
                       'Harga',
-                      'Subtotal'
+                      'Subtotal',
+                      'Ket.'
                     ])
                       Container(
                         padding:
@@ -493,6 +495,13 @@ class _NotaPreviewState extends State<NotaPreview> {
                             const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
                         alignment: Alignment.centerRight,
                         child: _angkaNota(sub, maxW: 68),
+                      ),
+                      // Kolom Keterangan: step hitungan baris ini (auto dari form PO).
+                      Padding(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                        child: Text(i.keterangan,
+                            style: const TextStyle(fontSize: 8, height: 1.15)),
                       ),
                     ]);
                   }),

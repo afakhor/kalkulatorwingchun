@@ -61,6 +61,10 @@ pw.Widget _papanBlokirPdf() {
 // ===========================================================================
 const _pemisahPdf = '·';
 
+// Font PDF bawaan cuma Latin-1: tanda '÷' aman, tapi jaga-jaga huruf
+// lain di luar Latin-1 diganti '?' supaya PDF tidak error.
+String _latin1(String t) => String.fromCharCodes(t.runes.map((r) => r <= 0xFF ? r : 0x3F));
+
 // Lapis 1: GUILLOCHE — garis lengkung biru muda tipis di belakang halaman.
 pw.Widget _guillochePdf(int bibit) => pw.CustomPaint(
       painter: (PdfGraphics kanvas, PdfPoint ukuran) {
@@ -205,11 +209,11 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             pw.Table(
               border: pw.TableBorder.all(width: 0.8),
-              columnWidths: {0: const pw.FixedColumnWidth(32), 1: const pw.FlexColumnWidth(), 2: const pw.FixedColumnWidth(44), 3: const pw.FixedColumnWidth(64), 4: const pw.FixedColumnWidth(110), 5: const pw.FixedColumnWidth(120)},
+              columnWidths: {0: const pw.FixedColumnWidth(26), 1: const pw.FlexColumnWidth(3), 2: const pw.FixedColumnWidth(34), 3: const pw.FixedColumnWidth(44), 4: const pw.FixedColumnWidth(78), 5: const pw.FixedColumnWidth(86), 6: const pw.FlexColumnWidth(2)},
               children: [
                 pw.TableRow(children: [
-                  for (final t in ['No', 'Nama Barang', 'Qty', 'Satuan', 'Harga', 'Subtotal'])
-                    pw.Container(padding: pw.EdgeInsets.all(6), color: PdfColors.grey200, child: pw.Text(t, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12))),
+                  for (final t in ['No', 'Nama Barang', 'Qty', 'Satuan', 'Harga', 'Subtotal', 'Keterangan'])
+                    pw.Container(padding: pw.EdgeInsets.all(6), color: PdfColors.grey200, child: pw.Text(t, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10))),
                 ]),
                 ...List.generate(po.items.length, (idx) {
                   final i = po.items[idx];
@@ -222,6 +226,8 @@ Future<File> buatPDFNota(PoOrder po, Directory dir, {String namaToko = 'BASKORO 
                     pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(i.satuan)),
                     pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(i.hargaSatuan), style: _fontAngkaPdf(size: 10))),
                     pw.Container(padding: pw.EdgeInsets.all(6), alignment: pw.Alignment.centerRight, child: pw.Text(_angkaPdf(sub), style: _fontAngkaPdf(size: 10))),
+                    // Kolom Keterangan: step hitungan baris ini (auto dari form PO).
+                    pw.Container(padding: pw.EdgeInsets.all(6), child: pw.Text(_latin1(i.keterangan), style: const pw.TextStyle(fontSize: 8))),
                   ]);
                 }),
               ],

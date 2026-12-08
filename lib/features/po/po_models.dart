@@ -25,6 +25,9 @@ abstract class PoItem with _$PoItem {
     @Default('') String kodeBarang,
     @Default('') String variasi,
     @Default('pcs') String satuan,
+    // Keterangan step (contoh "12.500 x 14 x 6"), diisi otomatis dari
+    // rantai hitungan baris PO. TIDAK ikut segel (lihat nota_hash.dart).
+    @Default('') String keterangan,
   }) = _PoItem;
 
   factory PoItem.fromJson(Map<String, dynamic> j) => _$PoItemFromJson(j);

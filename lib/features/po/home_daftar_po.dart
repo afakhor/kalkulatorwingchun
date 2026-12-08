@@ -23,6 +23,7 @@ import 'parse_cepat.dart';
 import 'po_models.dart';
 import '../nota/nota_hash.dart'; // SEGEL: acakGaram + segelUntuk
 import 'po_provider.dart';
+import 'keterangan_step.dart';
 
 class SatuanItem {
   SatuanItem({
@@ -875,6 +876,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           hargaSatuan: hargaNum.round(),
           diskonItem: diskonNum.round(),
           satuan: '${m['satuan'] ?? ''}'.trim(),
+          keterangan: keteranganDariBaris(m),
         ),
       );
     }
@@ -942,6 +944,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         diskonItem: 0,
         satuan: '${m['satuan'] ?? ''}'.trim(),
         variasi: '',
+        keterangan: keteranganDariBaris(m),
       ));
     }
     final order = PoOrder(
@@ -5271,6 +5274,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           kodeBarang: it.kodeBarang,
           variasi: it.variasi,
           satuan: satuanBaris,
+          // Keterangan step: dari baris form PO yang sama dengan Subtotal,
+          // jadi selalu sinkron dengan step terbaru (auto update).
+          keterangan:
+              i < bacaNota.length ? keteranganDariBaris(bacaNota[i]) : '',
         ),
       );
     }
