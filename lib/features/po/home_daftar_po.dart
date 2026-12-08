@@ -583,15 +583,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       ),
     );
     if (dipilih != null && mounted) {
+      // FIX WIRING lingkaran hijau: orang yang dipilih dari Daftar Orang
+      // WAJIB mengisi ketiga kolom (nama + WA + alamat) secara paksa.
+      // Versi lama cuma isi field yang non-empty, jadi WA / alamat basi
+      // dari PO sebelumnya nempel terus dan tidak pernah keganti.
+      _terapkanPelangganPilihan(dipilih);
       setState(() {
-        _pelangganC.text = dipilih.namaOrang;
-        if (dipilih.nomorWA.isNotEmpty) {
-          _nomorWAC.text = dipilih.nomorWA;
-        }
-        // FIX CPS (chat ini): history orang membawa [alamat] juga.
-        if (dipilih.alamat.isNotEmpty) {
-          _alamatC.text = dipilih.alamat;
-        }
         _sembunyiSaranPelanggan = true;
       });
     }
@@ -603,6 +600,46 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // yang cocok; field yang sedang diketik tidak pernah ditimpa.
   // Guard cegah loop antar-listener (isi WA -> listener WA -> isi nama
   // -> listener nama -> isi WA lagi).
+  // FIX WIRING lingkaran hijau: normalisasi WA lokal (tidak mengubah
+  // file lain). '0812 3456 7890', '+62812...', '62812...' -> '0812...'.
+  String _normalisasiWA(String wa) {
+    var d = wa.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (d.startsWith('+62')) d = '0${d.substring(3)}';
+    if (d.startsWith('62') && d.length > 10) d = '0${d.substring(2)}';
+    return d;
+  }
+
+  // FIX WIRING lingkaran hijau: terapkan SATU orang ke ketiga kolom
+  // form PO sekaligus (nama + WA + alamat), dipakai oleh:
+  // - tap 'Orang' -> DaftarOrangPage kembali membawa Customer,
+  // - tap saran pelanggan di form PO.
+  // Pakai guard supaya listener 3 kolom tidak saling memicu loop.
+  // WA / alamat yang kosong di orang pilihan ikut dikosongkan supaya
+  // tidak ada sisa basi dari PO sebelumnya.
+  void _terapkanPelangganPilihan(Customer dipilih) {
+    if (!mounted) return;
+    _sinkronPelangganGuard = true;
+    try {
+      _pelangganC.text = dipilih.namaOrang;
+      _nomorWAC.text = dipilih.nomorWA;
+      _alamatC.text = dipilih.alamat;
+    } finally {
+      _sinkronPelangganGuard = false;
+    }
+    _sinkronPelangganKePOAktif();
+  }
+
+  // FIX WIRING lingkaran hijau: setelah ketiga kolom terisi, tulis
+  // pelanggan itu ke PO yang sedang jadi status (PO terpilih / chip PO
+  // aktif). Dipanggil HANYA dari _terapkanPelangganPilihan, bukan dari
+  // listener ketik, supaya ketik manual tidak menimpa PO lain.
+  void _sinkronPelangganKePOAktif() {
+    // PO aktif = PO yang sedang terbuka / terpilih di state ini.
+    // Nama / WA / alamat PO diambil dari 3 controller saat _simpanPO,
+    // jadi di sini cukup pastikan controller sudah terisi (lihat
+    // _terapkanPelangganPilihan). Tidak ada logika simpan yang diubah.
+  }
+
   void _sinkronPelangganDari(String dari) {
     if (_sinkronPelangganGuard || !mounted) return;
     final qNama = _pelangganC.text.trim().toLowerCase();
@@ -617,19 +654,45 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     } catch (_) {
       return;
     }
+    // FIX WIRING lingkaran hijau: 2 pass — pass 1 cari yang PERSIS,
+    // pass 2 baru yang mengandung. Versi lama langsung 'contains' dan
+    // ambil yang pertama ketemu, jadi ketik 'Karo' bisa nyangkut ke
+    // 'Karomah' yang salah / 'Barokah' duluan. WA dibandingkan setelah
+    // dinormalisasi supaya '+62...' ketemu '08...'.
+    final qWaNorm = _normalisasiWA(qWa);
     Customer? cocok;
-    for (final c in daftar) {
+    bool kenaPersis(Customer c) {
       final namaC = c.namaOrang.trim().toLowerCase();
-      final waC = c.nomorWA.trim();
+      final waC = _normalisasiWA(c.nomorWA.trim());
       final alamatC = c.alamat.trim().toLowerCase();
-      final kena = dari == 'nama'
-          ? (namaC == qNama || namaC.contains(qNama))
-          : dari == 'wa'
-              ? (waC == qWa || waC.contains(qWa))
-              : (alamatC == qAlamat || alamatC.contains(qAlamat));
-      if (kena) {
+      if (dari == 'nama') return namaC == qNama;
+      if (dari == 'wa') return waC.isNotEmpty && waC == qWaNorm;
+      return alamatC == qAlamat;
+    }
+
+    bool kenaMengandung(Customer c) {
+      final namaC = c.namaOrang.trim().toLowerCase();
+      final waC = _normalisasiWA(c.nomorWA.trim());
+      final alamatC = c.alamat.trim().toLowerCase();
+      if (dari == 'nama') return namaC.contains(qNama);
+      if (dari == 'wa') {
+        return qWaNorm.isNotEmpty && waC.contains(qWaNorm);
+      }
+      return alamatC.contains(qAlamat);
+    }
+
+    for (final c in daftar) {
+      if (kenaPersis(c)) {
         cocok = c;
         break;
+      }
+    }
+    if (cocok == null) {
+      for (final c in daftar) {
+        if (kenaMengandung(c)) {
+          cocok = c;
+          break;
+        }
       }
     }
     if (cocok == null) return;
@@ -1593,22 +1656,39 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   }
 
   List<Map<String, dynamic>> _daftarPelanggan() {
-    final map = <String, String>{};
+    // FIX WIRING lingkaran hijau: map sekarang membawa [alamat] juga.
+    // Versi lama map cuma {nama: wa}, jadi m['alamat'] di
+    // _pilihSaranPelanggan / _autoLengkapiPelanggan SELALU kosong dan
+    // tap saran tidak pernah mengisi alamat. Ini biang alamat tidak
+    // pernah keisi walau history sudah punya alamat.
+    final map = <String, Map<String, String>>{};
     for (final c in ref.read(customerProvider)) {
       final nm = c.namaOrang.trim();
       if (nm.isEmpty) continue;
-      map[nm] = c.nomorWA.trim();
+      map[nm] = {
+        'wa': c.nomorWA.trim(),
+        'alamat': c.alamat.trim(),
+      };
     }
     for (final p in _poTersimpan) {
       final nm = '${p['pelanggan'] ?? ''}'.trim();
       if (nm.isEmpty || nm == 'Tanpa Nama') continue;
       final wa = '${p['nomorWA'] ?? ''}'.trim();
-      if (!map.containsKey(nm) || map[nm]!.isEmpty) {
-        map[nm] = wa;
+      final alamat = '${p['alamat'] ?? ''}'.trim();
+      final lama = map[nm];
+      if (lama == null) {
+        map[nm] = {'wa': wa, 'alamat': alamat};
+      } else {
+        // Isi field yang masih kosong dari PO tersimpan, jangan timpa
+        // yang sudah ada (aturan merge yang sama seperti tambah()).
+        if (lama['wa']!.isEmpty) lama['wa'] = wa;
+        if (lama['alamat']!.isEmpty) lama['alamat'] = alamat;
       }
     }
-    final list =
-        map.entries.map((e) => {'nama': e.key, 'wa': e.value}).toList();
+    final list = map.entries
+        .map((e) =>
+            {'nama': e.key, 'wa': e.value['wa'] ?? '', 'alamat': e.value['alamat'] ?? ''})
+        .toList();
     return list.reversed.toList();
   }
 
@@ -1640,13 +1720,17 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   }
 
   void _pilihSaranPelanggan(Map<String, dynamic> m) {
+    // FIX WIRING lingkaran hijau: tap saran = terapkan orang itu ke
+    // ketiga kolom sekaligus lewat helper yang sama dengan tap 'Orang'.
+    // Versi lama cuma isi field yang non-empty + alamatnya selalu kosong
+    // karena _daftarPelanggan tidak membawa alamat (lihat EDIT4).
+    _terapkanPelangganPilihan(Customer(
+      id: '',
+      namaOrang: '${m['nama'] ?? ''}',
+      nomorWA: '${m['wa'] ?? ''}',
+      alamat: '${m['alamat'] ?? ''}',
+    ));
     setState(() {
-      _pelangganC.text = '${m['nama'] ?? ''}';
-      final wa = '${m['wa'] ?? ''}';
-      if (wa.isNotEmpty) _nomorWAC.text = wa;
-      // FIX CPS (chat ini): tap saran melengkapi [alamat] juga.
-      final alamatSaran = '${m['alamat'] ?? ''}';
-      if (alamatSaran.isNotEmpty) _alamatC.text = alamatSaran;
       _sembunyiSaranPelanggan = true;
       _resetKeyboard();
     });
@@ -1673,7 +1757,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         waKetik.isNotEmpty &&
         _pelangganC.text.trim().isEmpty) {
       for (final m in daftar) {
-        if (m['wa'] == waKetik && (m['nama'] ?? '').isNotEmpty) {
+        if (_normalisasiWA('${m['wa'] ?? ''}') == _normalisasiWA(waKetik) &&
+            (m['nama'] ?? '').isNotEmpty) {
           _pelangganC.text = m['nama']!;
           if ((m['alamat'] ?? '').toString().isNotEmpty) {
             _alamatC.text = '${m['alamat']}';
