@@ -49,6 +49,9 @@ const _libInti = [
   'lib/features/customer/daftar_orang_page.dart', // Daftar orang
   'lib/features/nota/nota_pdf.dart', // PDF nota
   'lib/features/nota/nota_preview.dart', // Preview nota
+  'lib/features/nota/nota_hash.dart', // Segel faktur (HMAC)
+  'lib/features/nota/nota_pengaman.dart', // Papan merah + tanda AI
+  'lib/features/nota/nota_pola_aman.dart', // Guilloche, microtext, terbilang, watermark
   'lib/features/calculator/po_calculator.dart', // Mesin hitung (ditarik nota + po_provider)
 ];
 
