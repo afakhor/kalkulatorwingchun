@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- android/app/src/main/res/layout/po_widget_row_po.xml -->
-<!-- V15 — PERBAIKAN TEKS MELIPAT (screenshot 07/12/2026):
+<!-- V16 — hapus <View> (dilarang di widget). V15 — PERBAIKAN TEKS MELIPAT (screenshot 07/12/2026):
      Sebelumnya: 1 baris horizontal [lingkaran][teks][5 ikon].
      Kolom teks cuma sisa lebar setelah 5 ikon (~100dp) -> nomor PO
      melipat jadi B.W / - / 000 / 004 / B.I, nama jadi Karo / mah,
@@ -90,10 +90,10 @@
         android:gravity="center_vertical|end"
         android:paddingTop="4dp">
 
-        <View
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
+        <!-- V16: <View> pengganjal DIHAPUS. Widget homescreen (RemoteViews)
+             TIDAK BOLEH pakai <View> polos -> baris PO gagal dibuat dan
+             widget jadi "Couldn't add widget" saat folder tanggal dibuka.
+             Rata kanan sudah cukup dari gravity="end" di atas. -->
 
         <!-- Edit: buka PO di kalkulator -->
         <ImageView
