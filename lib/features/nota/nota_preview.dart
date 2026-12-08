@@ -85,6 +85,49 @@ Widget _microPreview(String teks) => Text(
       style: const TextStyle(fontSize: 4.5, color: Color(0xFF6B7F99), height: 1),
     );
 
+// Lapis 5: PITA CEK — kebaca mata normal, bukan microtext.
+Widget _pitaPreview(String teks) => Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+      decoration: BoxDecoration(
+        border: Border.all(color: const Color(0xFF3A4F6B), width: 0.6),
+      ),
+      child: Text(teks,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+              fontSize: 7.5,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF3A4F6B),
+              height: 1.2)),
+    );
+
+// Lapis 6: TEKS IRIS — garis putih tipis mengiris huruf (sama dengan PDF).
+class _IrisPainter extends CustomPainter {
+  final int bibit;
+  final double size;
+  _IrisPainter(this.bibit, this.size);
+  @override
+  void paint(Canvas canvas, Size ukuran) {
+    final kuas = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size * 0.035;
+    for (final g in garisPotong(bibit, ukuran.width, ukuran.height, size / 3.5)) {
+      final jalur = Path()..moveTo(g.first.x, g.first.y);
+      for (final t in g.skip(1)) {
+        jalur.lineTo(t.x, t.y);
+      }
+      canvas.drawPath(jalur, kuas);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_IrisPainter lama) => lama.bibit != bibit || lama.size != size;
+}
+
+Widget _iris(Widget teks, int bibit, double size) =>
+    CustomPaint(foregroundPainter: _IrisPainter(bibit, size), child: teks);
+
 class NotaPreview extends StatefulWidget {
   final PoOrder po;
   final String namaToko;
@@ -332,6 +375,7 @@ class _NotaPreviewState extends State<NotaPreview> {
     // Bahan pengaman visual (sama dengan PDF).
     final micro = teksMicro(namaToko: widget.namaToko, nomor: nomor, total: h.totalAkhir, pelanggan: po.customer.namaOrang);
     final wm = teksWatermark(namaToko: widget.namaToko, nomor: nomor, totalRp: 'Rp ${formatHasil(h.totalAkhir.toDouble())}');
+    final pita = teksPitaCek(namaToko: widget.namaToko, nomor: nomor, totalRp: 'Rp ${formatHasil(h.totalAkhir.toDouble())}', pelanggan: po.customer.namaOrang, jumlahBarang: po.items.length);
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.all(12),
@@ -349,28 +393,39 @@ class _NotaPreviewState extends State<NotaPreview> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.namaToko,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold),
-                      maxLines: 2),
+                  _iris(
+                      Text(widget.namaToko,
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold),
+                          maxLines: 2),
+                      bibitDari(nomor) + 1,
+                      16),
                   const SizedBox(height: 2),
-                  const Text('BABE INFO', style: TextStyle(fontSize: 10)),
+                  _iris(const Text('BABE INFO', style: TextStyle(fontSize: 10)), bibitDari(nomor) + 2, 10),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            const Text(
-              'FAKTUR',
-              style: TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 1),
-            ),
+            _iris(
+                const Text(
+                  'FAKTUR',
+                  style: TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 1),
+                ),
+                bibitDari(nomor) + 3,
+                18),
           ]),
           const SizedBox(height: 4),
           _microPreview(micro), // Lapis 2: di bawah kop
+          const SizedBox(height: 2),
+          _pitaPreview(pita), // Lapis 5: pita cek di bawah kop
           const SizedBox(height: 4),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Nama Pelanggan : ${po.customer.namaOrang}',
-                style: const TextStyle(fontSize: 11)),
+            _iris(
+                Text('Nama Pelanggan : ${po.customer.namaOrang}',
+                    style: const TextStyle(fontSize: 11)),
+                bibitDari(nomor) + 4,
+                11),
             if (telp.isNotEmpty)
               Text('No. Telp : $telp', style: const TextStyle(fontSize: 11)),
             Text('Tanggal : ${formatTanggal(po.tanggal)}',
@@ -478,7 +533,7 @@ class _NotaPreviewState extends State<NotaPreview> {
                               style: TextStyle(
                                   fontSize: 12, fontWeight: FontWeight.bold)),
                           // FIX gambar: Total pakai font angka tebal (bukan matrixdot).
-                          _angkaNota(h.totalAkhir, tebal: true, maxW: 96),
+                          _iris(_angkaNota(h.totalAkhir, tebal: true, maxW: 96), bibitDari(nomor) + 5, 12),
                         ]),
                     _editRow('DP', _dpCtrl),
                     _editRow('Sisa Bayar', _sisaCtrl, onDone: () {
@@ -501,6 +556,8 @@ class _NotaPreviewState extends State<NotaPreview> {
               ),
               const SizedBox(height: 4),
               _microPreview(micro), // Lapis 2: di atas tanda tangan
+              const SizedBox(height: 2),
+              _pitaPreview(pita), // Lapis 5: pita cek di atas tanda tangan
               const SizedBox(height: 8),
               Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
                 const Column(children: [
