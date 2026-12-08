@@ -15,7 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../po/po_models.dart';
 import 'customer_provider.dart';
 
-class DaftarOrangPage (yang ini).
+// class DaftarOrangPage (yang ini).
 // JANGAN tambah lagi class DaftarOrangPage kedua (stub) di bawah —
 // itu yang bikin compile gagal & APK lama (stub) yang terus jalan.
 // ==========================================================================
