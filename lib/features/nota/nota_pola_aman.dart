@@ -77,7 +77,8 @@ List<List<Titik>> _pitaGelombang(Random acak, double lebar, double tinggi) {
       final geser = (i - 4) * 1.8;
       final titik = <Titik>[];
       for (double x = 0; x <= lebar; x += 2) {
-        final y = tengahY +
+        final y =
+            tengahY +
             geser +
             tinggiGel * sin(f1 * x + fase) +
             2.2 * sin(f2 * x - fase * 2);
@@ -146,14 +147,66 @@ String teksWatermark({
 }) =>
     '${namaToko.toUpperCase()} $pemisah BABE INFO $pemisah $nomor $pemisah $totalRp $pemisah ';
 
+/// LAPIS 5: PITA CEK — satu baris yang MASIH KEBACA MATA (bukan microtext).
+/// Isinya KOP + BABE INFO + nomor + jumlah barang + total + pelanggan.
+/// Dicetak 2x (di bawah kop & di atas tanda tangan). Orang yang edit nota
+/// harus mengganti semua ini dengan cocok di 2 tempat; kalau satu saja lupa
+/// atau beda dengan kop/total/nama di atasnya, ketahuan TANPA zoom.
+/// Contoh:
+/// ASLI • BASKORO WINGCHUN • BABE INFO • 000001B.I-S9BQ-F37F • 2 BARANG • TOTAL Rp 6.250.000 • LAUTAN BAJA
+String teksPitaCek({
+  required String namaToko,
+  required String nomor,
+  required String totalRp,
+  required String pelanggan,
+  required int jumlahBarang,
+  String pemisah = '•',
+}) =>
+    'ASLI $pemisah ${namaToko.toUpperCase()} $pemisah BABE INFO $pemisah '
+    '$nomor $pemisah $jumlahBarang BARANG $pemisah TOTAL $totalRp $pemisah '
+    '${pelanggan.toUpperCase()}';
+
+/// LAPIS 6: GARIS POTONG — garis gelombang PUTIH super tipis yang
+/// "mengiris" huruf besar (KOP, BABE INFO, FAKTUR, nama, total).
+/// Mata normal tetap bisa baca (garisnya tipis), tapi tiap huruf jadi
+/// terpotong-potong dengan pola unik per faktur (di-seed dari nomor).
+/// AI yang mengganti tulisan harus menggambar ulang irisan ini persis;
+/// biasanya gagal -> huruf hasil edit jadi belang / patah / tidak rata.
+/// [jarak] = jarak antar garis (ikut ukuran huruf, kira-kira size / 3.5).
+List<List<Titik>> garisPotong(int bibit, double lebar, double tinggi, double jarak) {
+  final acak = Random(bibit);
+  final hasil = <List<Titik>>[];
+  for (var y = jarak * 0.6; y < tinggi; y += jarak) {
+    final fase = acak.nextDouble() * pi * 2;
+    final amp = jarak * (0.18 + acak.nextDouble() * 0.12);
+    final panjangGelombang = 6 + acak.nextDouble() * 6;
+    final garis = <Titik>[];
+    for (var x = 0.0; x <= lebar; x += 1.5) {
+      garis.add(Titik(x, y + sin(x / panjangGelombang + fase) * amp));
+    }
+    hasil.add(garis);
+  }
+  return hasil;
+}
+
 // ---------------------------------------------------------------------------
 // 3. TERBILANG — angka jadi kata. 1250000 -> "satu juta dua ratus lima
 //    puluh ribu rupiah".
 // ---------------------------------------------------------------------------
 
 const _satuan = [
-  '', 'satu', 'dua', 'tiga', 'empat', 'lima',
-  'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas',
+  '',
+  'satu',
+  'dua',
+  'tiga',
+  'empat',
+  'lima',
+  'enam',
+  'tujuh',
+  'delapan',
+  'sembilan',
+  'sepuluh',
+  'sebelas',
 ];
 
 /// Angka 0..999 jadi kata ("" untuk 0).
