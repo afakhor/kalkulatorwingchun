@@ -5,6 +5,85 @@ import '../po/po_models.dart';
 import 'nota_hash.dart';
 import 'nota_pdf.dart';
 import 'nota_pengaman.dart';
+import 'nota_pola_aman.dart';
+
+// ===========================================================================
+// PENGAMAN VISUAL PREVIEW (bahan dari nota_pola_aman.dart, sama dengan PDF)
+// ===========================================================================
+
+// Lapis 1: GUILLOCHE — garis lengkung biru muda tipis DI BELAKANG faktur.
+class _GuillochePainter extends CustomPainter {
+  final int bibit; // dari nomor faktur -> tiap faktur polanya beda
+  const _GuillochePainter(this.bibit);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size); // jangan menggambar keluar faktur
+    final kuas = Paint()
+      ..color = const Color(0xFFC9D8EA)
+      ..strokeWidth = 0.4
+      ..style = PaintingStyle.stroke;
+    for (final garis in polaGuilloche(bibit, size.width, size.height)) {
+      final jalur = Path()..moveTo(garis.first.x, garis.first.y);
+      for (final t in garis.skip(1)) {
+        jalur.lineTo(t.x, t.y);
+      }
+      canvas.drawPath(jalur, kuas);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GuillochePainter lama) => lama.bibit != bibit;
+}
+
+// Lapis 4: WATERMARK TIPIS — teks miring berulang DI DEPAN faktur,
+// opacity ±4%. Mata hampir tidak lihat, tapi ada di setiap piksel.
+class _WatermarkTipisPainter extends CustomPainter {
+  final String teks;
+  final String? font; // font aplikasi (CustomPainter tidak ikut tema otomatis)
+  const _WatermarkTipisPainter(this.teks, this.font);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    final tulisan = TextPainter(
+      text: TextSpan(
+        text: ulangi(teks, 220),
+        style: TextStyle(
+          fontFamily: font,
+          fontSize: 7,
+          fontWeight: FontWeight.bold,
+          color: const Color(0x0A1A2A44), // 0x0A = sekitar 4% kelihatan
+        ),
+      ),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    canvas.save();
+    // Putar kanvas miring dari tengah faktur.
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.rotate(-0.5);
+    final jangkau = size.width + size.height; // cukup menutupi sudut-sudut
+    var baris = 0;
+    for (double y = -jangkau / 2; y < jangkau / 2; y += 12, baris++) {
+      tulisan.paint(canvas, Offset(-jangkau / 2 - (baris % 2) * 40, y));
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_WatermarkTipisPainter lama) =>
+      lama.teks != teks || lama.font != font;
+}
+
+// Lapis 2: MICROTEXT — garis pemisah yang sebenarnya tulisan super kecil.
+Widget _microPreview(String teks) => Text(
+      ulangi(teks, 500),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.clip,
+      style: const TextStyle(fontSize: 4.5, color: Color(0xFF6B7F99), height: 1),
+    );
 
 class NotaPreview extends StatefulWidget {
   final PoOrder po;
@@ -250,11 +329,21 @@ class _NotaPreviewState extends State<NotaPreview> {
     // Nomor aman: 'B.W - 000001B.I-GARAM-CEK'. Dihitung dari isi TERKINI
     // (poNow) supaya kalau Diskon/DP diubah, nomor ikut valid.
     final nomor = nomorAman(po, _garam, widget.namaToko);
+    // Bahan pengaman visual (sama dengan PDF).
+    final micro = teksMicro(namaToko: widget.namaToko, nomor: nomor, total: h.totalAkhir, pelanggan: po.customer.namaOrang);
+    final wm = teksWatermark(namaToko: widget.namaToko, nomor: nomor, totalRp: 'Rp ${formatHasil(h.totalAkhir.toDouble())}');
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.all(12),
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // painter = guilloche di BELAKANG, foregroundPainter = watermark di DEPAN.
+        // Tombol PDF di bawah sengaja di LUAR area ini.
+        CustomPaint(
+          painter: _GuillochePainter(bibitDari(nomor)),
+          foregroundPainter: _WatermarkTipisPainter(
+              wm, DefaultTextStyle.of(context).style.fontFamily),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
               child: Column(
@@ -276,7 +365,9 @@ class _NotaPreviewState extends State<NotaPreview> {
                   fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 1),
             ),
           ]),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+          _microPreview(micro), // Lapis 2: di bawah kop
+          const SizedBox(height: 4),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Nama Pelanggan : ${po.customer.namaOrang}',
                 style: const TextStyle(fontSize: 11)),
@@ -288,7 +379,9 @@ class _NotaPreviewState extends State<NotaPreview> {
                 style: const TextStyle(
                     fontSize: 11, fontWeight: FontWeight.bold)),
           ]),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+          _microPreview(micro), // Lapis 2: di atas tabel
+          const SizedBox(height: 4),
           // Stack: isi form + (kalau verifikasi gagal) papan blokir di atasnya.
           Stack(children: [
             Column(children: [
@@ -350,7 +443,9 @@ class _NotaPreviewState extends State<NotaPreview> {
                   }),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 3),
+              _microPreview(micro), // Lapis 2: di bawah tabel
+              const SizedBox(height: 5),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(
                   child: Column(
@@ -397,7 +492,16 @@ class _NotaPreviewState extends State<NotaPreview> {
                   ]),
                 ),
               ]),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
+              // Lapis 3: TERBILANG — total ditulis juga dalam huruf.
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Terbilang : # ${terbilangRupiah(h.totalAkhir)} #',
+                    style: const TextStyle(fontSize: 10, fontStyle: FontStyle.italic)),
+              ),
+              const SizedBox(height: 4),
+              _microPreview(micro), // Lapis 2: di atas tanda tangan
+              const SizedBox(height: 8),
               Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
                 const Column(children: [
                   Text('Penerima,', style: TextStyle(fontSize: 11)),
@@ -415,6 +519,8 @@ class _NotaPreviewState extends State<NotaPreview> {
             if (blokir)
               Positioned.fill(child: _papanBlokir()),
           ]),
+          ]), // akhir area faktur ber-pengaman
+        ), // akhir CustomPaint
           const SizedBox(height: 12),
           Row(mainAxisAlignment: MainAxisAlignment.end, children: [
             ElevatedButton.icon(
