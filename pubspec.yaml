@@ -50,5 +50,17 @@ dev_dependencies:
   hive_generator: ^2.0.1
   build_runner: ^2.4.13
 
+# FIX BUILD APK (kembali muncul di CI 08 Des):
+# - CI me-resolve image 4.11.0 + archive 4.0.9.
+# - image 4.11.0 memanggil ZLibDecoder().decodeLazy(...)
+# - archive 4.0.9 TIDAK punya decodeLazy -> build gagal di png_decoder.dart.
+# Pasangan yang cocok: image 4.5.4 (sudah tidak manggil decodeLazy)
+# + archive 4.0.7. Kunci KEDUANYA lewat dependency_overrides.
+# Jangan hapus blok ini sampai pdf / image di-upgrade ke versi yang
+# saling cocok. Dependency lain tidak diubah.
+dependency_overrides:
+  archive: 4.0.7
+  image: 4.5.4
+
 flutter:
   uses-material-design: true
