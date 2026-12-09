@@ -19,6 +19,10 @@ class PoKalkulatorApp extends ConsumerWidget {
       title: 'BSKRO.WINGCUN',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
+      // FIX TEMA: selalu pakai tema TERANG, walau HP sedang Mode Gelap.
+      // Warna tombol & latar di aplikasi ini ditulis manual (terang),
+      // jadi kalau ikut Mode Gelap, tulisannya berubah putih dan tabrakan.
+      themeMode: ThemeMode.light,
       routerConfig: router,
       debugShowCheckedModeBanner: false,
     );
