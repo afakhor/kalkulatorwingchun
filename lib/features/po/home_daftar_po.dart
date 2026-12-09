@@ -464,6 +464,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // Diisi saat tap field baris PO (lihat _aktifkanField), dibaca oleh
   // M+ keypad untuk REVISI baris itu, bukan nambah baris baru.
   int _poBarisDiedit = -1;
+  // MODE STEP KALKULATOR (2026-12-09): tap [+] di kartu baris PO ->
+  // keypad kalkulator tampil untuk mengetik 1 step atau lebih
+  // (x ÷ + - POT lalu angka), akhiri dengan M+.
+  // -1 = mode mati. Selain itu = index baris PO yang sedang ditambah step.
+  int _stepModeBaris = -1;
+  double _stepModeAwal = 0; // jumlah baris sebelum step baru
+  final List<Map<String, dynamic>> _stepModeBaru = []; // step yang sudah jadi
+  String _stepModeOps = ''; // operasi yang sedang diketik
+  String _stepModeAngka = ''; // angka yang sedang diketik
   bool _sedangAkhiriPO = false; // Guard: = penutup PO jangan jalan 2x.
   // V19: M+ pernah ditekan untuk PO aktif (keypad, kartu baris, atau RIW).
   // Beda dengan _habisMPlus yang mati kalau kepencet angka/operator:
@@ -2922,38 +2931,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // seperti baris PO tersimpan: nama, harga, satuan, qty, step, jumlah,
   // tipeHarga, chain, opPecah.
 
-  // Point 6: isi _cpsBaris ke steps (RIW) sebagai draf. Dipanggil dari
-  // Urai. Tidak membersihkan _cpsBaris (masih dipakai tombol PO).
-  void _cpsMasukRiw() {
-    for (final r in _cpsBaris) {
-      final nama = '${r['nama']}';
-      final qty = (r['qty'] as num?)?.toDouble() ?? 0;
-      final harga = (r['harga'] as num?)?.toDouble() ?? 0;
-      final jumlah = qty * harga;
-      steps.add({
-        'item':
-            '$nama : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}',
-        'rumus':
-            '$nama : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}',
-        'harga': harga,
-        'qty': qty,
-        'jumlah': jumlah,
-        // V17 (CPS): satuan ikut ke CEK supaya baris CEK
-        // tampil [ harga ] x [ qty ] [ satuan ] seperti
-        // form tambah barang. dariCps = asal baris ini.
-        'satuan': '${r['satuan'] ?? ''}',
-        'dariCps': true,
-        'chain': <Map<String, dynamic>>[],
-        'opPecah': 'x',
-      });
-    }
-    setState(() {
-      layar = formatHasil(totalCek);
-      ekspresi = 'Total CEK = ${formatHasil(totalCek)}';
-      _tombolKuningAktif = 'CEK';
-      _resetKeyboard();
-    });
-  }
+  // FIX CPS V2 (2026-12-09): Urai TIDAK lagi memasukkan baris ke
+  // steps (CEK/RIW). Dulu _cpsMasukRiw() bikin panel pindah ke CEK dan
+  // total CEK ikut ketambah. Sekarang baris CPS cuma tinggal di _cpsBaris,
+  // lalu SEMUA baris sekaligus masuk PO lewat tombol Buat PO / Edit PO.
 
   // Baris CPS -> item PO (bentuk sama dengan baris PO tersimpan).
   List<Map<String, dynamic>> _itemPoDariCps() {
@@ -3160,7 +3141,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // FIX LINT V33: cek mounted lagi sebelum pakai context sesudah await.
     if (!mounted) return true;
     ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('PO $nomor dibuat.')));
+        SnackBar(content: Text('PO $nomor dibuat (${items.length} baris).')));
     return true;
   }
 
@@ -3233,7 +3214,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // FIX LINT V33: cek mounted lagi sebelum pakai context sesudah await.
     if (!mounted) return true;
     ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Baris ditambahkan ke PO ${po['nomor']}.')));
+        SnackBar(content: Text('${items.length} baris ditambahkan ke PO ${po['nomor']}.')));
     return true;
   }
 
@@ -4266,7 +4247,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
               setState(() {
                 _cpsBaris = baru;
               });
-              if (!sama) _cpsMasukRiw();
+              // FIX CPS V2: tetap di panel CPS, tidak buka CEK / RIW.
+              if (!sama && baru.isNotEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text('${baru.length} baris siap. Pencet Buat PO '
+                        'atau Edit PO untuk memasukkan SEMUA baris.')));
+              }
             },
           ),
         ),
@@ -4277,6 +4263,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           'Belum ada baris. Tempel teks lalu pencet Urai jadi Baris.',
           textAlign: TextAlign.center,
         ),
+      // FIX CPS V2: jumlah baris kelihatan, biar jelas semua ikut masuk PO
+      // walau daftar di bawah harus di-scroll.
+      if (_cpsBaris.isNotEmpty)
+        Text('${_cpsBaris.length} baris siap • total '
+            '${formatRupiah(_cpsBaris.fold<double>(0, (a, r) => a + ((r['qty'] as num?)?.toDouble() ?? 0) * ((r['harga'] as num?)?.toDouble() ?? 0)).round())}',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       if (_cpsBaris.isNotEmpty)
         Expanded(
           child: ListView.builder(
@@ -4290,8 +4282,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   ? _saranNamaBarang(namaCps)
                   : <Map<String, dynamic>>[];
               return Container(
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.all(10),
+                // FIX CPS V2: baris lebih ringkas supaya 2-3 barang kelihatan.
+                margin: const EdgeInsets.only(bottom: 4),
+                padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
                 decoration: BoxDecoration(
                   border: Border.all(color: Colors.grey.shade300),
                   borderRadius: BorderRadius.circular(8),
@@ -4315,6 +4308,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                         ),
                       ),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.delete,
                             size: 18, color: Colors.red),
                         onPressed: () => setState(() => _cpsBaris.removeAt(i)),
@@ -4358,7 +4352,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         Expanded(
           child: ElevatedButton.icon(
             icon: const Icon(Icons.edit, size: 18),
-            label: const Text('Edit PO'),
+            label: Text(_cpsBaris.isEmpty
+                ? 'Edit PO'
+                : 'Edit PO (${_cpsBaris.length})'),
             // FIX CPS (chat ini, lingkaran kuning): pilih nomor PO,
             // semua baris CPS ditambahkan ke nomor PO yang di-tap.
             style: ElevatedButton.styleFrom(
@@ -4372,7 +4368,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         Expanded(
           child: ElevatedButton.icon(
             icon: const Icon(Icons.add, size: 18),
-            label: const Text('Buat PO'),
+            label: Text(_cpsBaris.isEmpty
+                ? 'Buat PO'
+                : 'Buat PO (${_cpsBaris.length})'),
             // FIX CPS (chat ini, lingkaran hijau): auto jadikan PO baru,
             // sama fungsinya seperti LS, iterasi M+, akhiri dengan =.
             style: ElevatedButton.styleFrom(
@@ -5160,14 +5158,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       chain: chainPo,
                       chainCtrls: List.generate(chainPo.length,
                           (j) => _chainCtrls['po-$i-chain-$j']!),
-                      onChainTambah: () {
-                        _commitSemuaBarisPO();
-                        setState(() {
-                          _poChain
-                              .putIfAbsent(i, () => <Map<String, dynamic>>[])
-                              .add({'ops': 'x', 'angka': 1.0, 'user': true});
-                        });
-                      },
+                      // MODE STEP KALKULATOR: [+] = buka keypad untuk
+                      // mengetik step baru, akhiri M+ (lihat _mulaiModeStep).
+                      onChainTambah: () => _mulaiModeStep(i),
                       onChainOps: (j) {
                         setState(() {
                           const opsList = ['x', '÷', '+', '-', 'POT'];
@@ -6899,6 +6892,141 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     }
   }
 
+  // ================= MODE STEP KALKULATOR (2026-12-09) =================
+  // Alur: tap [+] di kartu baris PO -> panel PO ditutup, keypad tampil.
+  // Ketik operasi lalu angka, boleh berkali-kali:
+  //   x 6   + 5000   POT 10   (POT ada di strip tombol biru atas)
+  // Layar menunjukkan hasil sementara baris itu. M+ (atau =) = semua step
+  // baru masuk ke baris, dihitung ulang, lalu balik ke panel PO.
+  // ON/C atau AC = batal, baris tidak berubah. ⌫ = hapus angka/step terakhir.
+  void _mulaiModeStep(int i) {
+    _commitSemuaBarisPO();
+    final baris = _bacaBarisPO();
+    if (i < 0 || i >= baris.length) return;
+    setState(() {
+      _stepModeBaris = i;
+      _stepModeAwal = (baris[i]['jumlah'] as num?)?.toDouble() ?? 0;
+      _stepModeBaru.clear();
+      _stepModeOps = '';
+      _stepModeAngka = '';
+      _poBarisDiedit = -1;
+      _tombolKuningAktif = ''; // tutup panel PO -> keypad kelihatan
+      _resetKeyboard();
+      _tampilModeStep();
+    });
+  }
+
+  // Step yang sudah lengkap + step yang sedang diketik (kalau angkanya ada).
+  List<Map<String, dynamic>> _stepModeSemua() {
+    final semua = List<Map<String, dynamic>>.from(_stepModeBaru);
+    final a = double.tryParse(_stepModeAngka);
+    if (_stepModeOps.isNotEmpty && a != null) {
+      semua.add({'ops': _stepModeOps, 'angka': a, 'user': true});
+    }
+    return semua;
+  }
+
+  void _tampilModeStep() {
+    final semua = _stepModeSemua();
+    layar = formatHasil(_hitungChain(_stepModeAwal, 1, semua));
+    var teks = 'Step baris ${_stepModeBaris + 1}: ${formatHasil(_stepModeAwal)}';
+    for (final pr in _stepModeBaru) {
+      final ops = pr['ops'];
+      final angka = formatHasil((pr['angka'] as num).toDouble());
+      teks += ops == 'POT' ? ' POT $angka%' : ' $ops $angka';
+    }
+    if (_stepModeOps.isNotEmpty) {
+      teks += ' $_stepModeOps $_stepModeAngka';
+      if (_stepModeOps == 'POT') teks += '%';
+    }
+    ekspresi = _stepModeOps.isEmpty && _stepModeBaru.isEmpty
+        ? '$teks • pilih x ÷ + - POT'
+        : '$teks • akhiri M+';
+    entryBaru = true;
+  }
+
+  void _keluarModeStep() {
+    _stepModeBaris = -1;
+    _stepModeBaru.clear();
+    _stepModeOps = '';
+    _stepModeAngka = '';
+    _tombolKuningAktif = 'PO'; // balik lagi ke panel PO
+    poTerbuka = true;
+    layar = '0';
+    ekspresi = '';
+    entryBaru = true;
+  }
+
+  void _pencetModeStep(String t) {
+    const opsKeypad = ['x', '÷', '+', '-', 'POT'];
+    var pesan = '';
+    var perluCommit = false;
+    setState(() {
+      if (opsKeypad.contains(t)) {
+        final a = double.tryParse(_stepModeAngka);
+        if (_stepModeOps.isNotEmpty && a != null) {
+          _stepModeBaru.add({'ops': _stepModeOps, 'angka': a, 'user': true});
+        }
+        _stepModeOps = t;
+        _stepModeAngka = '';
+      } else if (('0123456789'.contains(t) && t.length == 1) ||
+          t == '00' ||
+          t == '.') {
+        if (_stepModeOps.isEmpty) {
+          pesan = 'Pilih operasi dulu: x ÷ + - atau POT';
+        } else if (!(t == '.' && _stepModeAngka.contains('.'))) {
+          _stepModeAngka += (t == '.' && _stepModeAngka.isEmpty) ? '0.' : t;
+        }
+      } else if (t == '⌫' || t == '▶') {
+        if (_stepModeAngka.isNotEmpty) {
+          _stepModeAngka =
+              _stepModeAngka.substring(0, _stepModeAngka.length - 1);
+        } else if (_stepModeOps.isNotEmpty) {
+          _stepModeOps = '';
+        } else if (_stepModeBaru.isNotEmpty) {
+          _stepModeBaru.removeLast();
+        }
+      } else if (t == 'ON/C' || t == 'AC') {
+        _keluarModeStep();
+        pesan = 'Tambah step dibatalkan, baris tidak berubah.';
+        return;
+      } else if (t == 'M+' || t == '=') {
+        final semua = _stepModeSemua();
+        final i = _stepModeBaris;
+        if (semua.isNotEmpty) {
+          final chain = _poChain.putIfAbsent(i, () => <Map<String, dynamic>>[]);
+          for (final pr in semua) {
+            final j = chain.length;
+            chain.add(pr);
+            _chainCtrls['po-$i-chain-$j']?.dispose();
+            _chainCtrls['po-$i-chain-$j'] =
+                TextEditingController(text: '${pr['angka']}');
+          }
+          pesan = '${semua.length} step ditambahkan ke baris ${i + 1}.';
+        }
+        _keluarModeStep();
+        perluCommit = semua.isNotEmpty;
+        return;
+      } else {
+        pesan = 'Mode tambah step: pakai x ÷ + - POT, angka, ⌫, '
+            'M+ selesai, ON/C batal.';
+      }
+      _tampilModeStep();
+    });
+    if (perluCommit) {
+      // Hitung ulang + simpan baris, sama seperti M+ revisi baris.
+      _commitSemuaBarisPO();
+      _habisMPlus = true;
+      _poPernahMPlus = true;
+      setState(() {});
+    }
+    if (pesan.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(pesan)));
+    }
+  }
+
   void pencet(String t) {
     if (_mrIndex >= 0 && t != 'MR' && t != 'M-' && t != 'MC' && t != 'MRT') {
       _mrIndex = -1;
@@ -6906,6 +7034,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // FIX MR/MRT (chat ini): tombol lain = keluar dari mode info MRT.
     if (t != 'MRT') _mrtInfoAktif = false;
     HapticFeedback.lightImpact();
+    // MODE STEP KALKULATOR: selama mode aktif, semua tombol keypad
+    // ditangani _pencetModeStep (tidak mengganggu hitungan biasa).
+    if (_stepModeBaris >= 0) {
+      _pencetModeStep(t);
+      return;
+    }
     // BACKUP / RESTORE: bukan tombol kalkulator lagi (AC dan OFF sekarang
     // sudah balik jadi tombol sendiri), jadi ditangani di sini sebelum
     // setState kalkulator berjalan.
