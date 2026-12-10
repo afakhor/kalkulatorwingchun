@@ -57,56 +57,28 @@
             android:textColor="@android:color/black" />
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/daftar_statis"
+    <!-- V17 SCROLL: daftar kastamer > tanggal > PO sekarang ListView,
+         jadi isi widget bisa di-scroll dengan jempol. Tingginya 0dp +
+         weight 1 = mengisi sisa tinggi widget, sisanya di-scroll.
+         Barisnya diisi PoWidgetService (RemoteViewsFactory), bukan addView. -->
+    <ListView
+        android:id="@+id/daftar_list"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@null"
+        android:dividerHeight="0dp" />
 
     <TextView
         android:id="@+id/widget_kosong"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:visibility="gone"
         android:text="Belum ada PO."
         android:textSize="12sp"
         android:textColor="#666666"
         android:gravity="center"
         android:paddingTop="8dp" />
-
-    <LinearLayout
-        android:id="@+id/widget_paginasi"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:visibility="gone"
-        android:paddingTop="6dp">
-
-        <Button
-            android:id="@+id/btn_sebelumnya"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="&lt;"
-            android:textSize="14sp"
-            android:minWidth="40dp" />
-
-        <TextView
-            android:id="@+id/widget_halaman"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Hal 1 / 1"
-            android:textSize="12sp"
-            android:gravity="center"
-            android:textColor="@android:color/black" />
-
-        <Button
-            android:id="@+id/btn_berikutnya"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="&gt;"
-            android:textSize="14sp"
-            android:minWidth="40dp" />
-    </LinearLayout>
+    <!-- V17: tombol halaman < > dihapus, diganti scroll. -->
 </LinearLayout>
