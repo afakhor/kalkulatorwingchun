@@ -6,6 +6,7 @@ import 'nota_hash.dart';
 import 'nota_pdf.dart';
 import 'nota_pengaman.dart';
 import 'nota_pola_aman.dart';
+import 'nota_thermal.dart';
 
 // ===========================================================================
 // PENGAMAN VISUAL PREVIEW (bahan dari nota_pola_aman.dart, sama dengan PDF)
@@ -588,7 +589,16 @@ class _NotaPreviewState extends State<NotaPreview> {
           ]), // akhir area faktur ber-pengaman
         ), // akhir CustomPaint
           const SizedBox(height: 12),
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          // Kiri: Print Thermal (struk kertas kecil). Kanan: PDF / Share.
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.print),
+              label: const Text('Print Thermal'),
+              onPressed: () => tampilkanPrintThermal(context, po,
+                  garam: _garam,
+                  namaToko: widget.namaToko,
+                  blokir: blokir),
+            ),
             ElevatedButton.icon(
               icon: const Icon(Icons.picture_as_pdf),
               label: const Text('PDF / Share'),
