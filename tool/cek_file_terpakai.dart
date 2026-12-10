@@ -49,6 +49,7 @@ const _libInti = [
   'lib/features/customer/daftar_orang_page.dart', // Daftar orang
   'lib/features/nota/nota_pdf.dart', // PDF nota
   'lib/features/nota/nota_preview.dart', // Preview nota
+  'lib/features/nota/nota_thermal.dart', // Print thermal (struk 58/76/80/112mm)
   'lib/features/nota/nota_hash.dart', // Segel faktur (HMAC)
   'lib/features/nota/nota_pengaman.dart', // Papan merah + tanda AI
   'lib/features/nota/nota_pola_aman.dart', // Guilloche, microtext, terbilang, watermark
