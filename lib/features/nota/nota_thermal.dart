@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/formatter.dart';
 import '../calculator/po_calculator.dart';
 import '../po/po_models.dart';
 import 'nota_hash.dart';
 import 'nota_pola_aman.dart';
+import 'printer_bluetooth.dart';
 
 // ===========================================================================
 // PRINT THERMAL (struk kertas kecil) — 2026-12-10
@@ -20,10 +20,11 @@ import 'nota_pola_aman.dart';
 //    jumlah huruf per baris yang pas untuk lebar kertas (kolom).
 //    58 mm muat 32 huruf, 80 mm muat 48 huruf, dst. Ini yang bikin rapi:
 //    angka rata kanan, garis pemisah pas selebar kertas.
-// 2. Baris teks itu dicetak pakai font Courier (semua huruf sama lebar),
-//    ke PDF selebar kertas thermal. Tinggi PDF = sepanjang isi struk.
-// 3. PDF dikirim ke aplikasi printer (RawBT, Bluetooth Print, dll) lewat
-//    menu Share Android. Tanpa package Bluetooth tambahan -> build aman.
+// 2. UPDATE 2026-12-10 malam: tombol Print LANGSUNG kirim baris teks itu
+//    ke printer thermal Bluetooth (bahasa ESC/POS, lihat
+//    printer_bluetooth.dart). Tanpa PDF, tanpa RawBT.
+// 3. pdfThermalBytes() tetap ada (dipakai tes & cadangan), tapi tidak
+//    dipakai tombol lagi.
 // Ukuran kertas terakhir yang dipilih disimpan, jadi besok tidak perlu
 // pilih lagi.
 //
@@ -290,6 +291,10 @@ Future<void> tampilkanPrintThermal(
   // Segel dihitung ulang dari isi editor saat ini (sama seperti PDF/Share).
   final poSah = po.copyWith(segel: segelUntuk(po, namaToko));
   final nomor = nomorAman(poSah, garam, namaToko);
+  var namaPrinter = await namaPrinterTersimpan();
+  var status = '';
+  var sibuk = false;
+  if (!context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -348,26 +353,66 @@ Future<void> tampilkanPrintThermal(
               ),
             ),
             const SizedBox(height: 8),
+            // Printer tersimpan + tombol pilih/ganti printer.
+            Row(children: [
+              const Icon(Icons.bluetooth, size: 18, color: Colors.blue),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  (namaPrinter ?? '').isEmpty
+                      ? 'Printer: belum dipilih'
+                      : 'Printer: $namaPrinter',
+                  style: const TextStyle(fontSize: 12),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton(
+                onPressed: sibuk
+                    ? null
+                    : () async {
+                        final d = await pilihPrinter(
+                            ctx, (t) => setSheet(() => status = t));
+                        if (d != null) {
+                          setSheet(() => namaPrinter = d.name);
+                        }
+                      },
+                child: Text(
+                    namaPrinter == null ? 'Pilih printer' : 'Ganti printer'),
+              ),
+            ]),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                icon: const Icon(Icons.print),
+                icon: sibuk
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.print),
                 label: Text('Print ${k.nama} ${k.lebarMm.round()}mm'),
-                onPressed: () async {
-                  final f = await buatPdfThermal(poSah, k,
-                      nomor: nomor, namaToko: namaToko, blokir: blokir);
-                  await Share.shareXFiles(
-                    [XFile(f.path, mimeType: 'application/pdf')],
-                    subject: 'STRUK ${po.id}',
-                  );
-                },
+                // Langsung kirim ke printer Bluetooth (ESC/POS).
+                onPressed: sibuk
+                    ? null
+                    : () async {
+                        setSheet(() {
+                          sibuk = true;
+                          status = '';
+                        });
+                        await printViaBluetooth(
+                            ctx, baris, (t) => setSheet(() => status = t));
+                        namaPrinter = await namaPrinterTersimpan();
+                        setSheet(() => sibuk = false);
+                      },
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.only(top: 4),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
               child: Text(
-                'Pilih aplikasi printer (mis. RawBT) di menu Share.',
-                style: TextStyle(fontSize: 11, color: Colors.black54),
+                status.isEmpty
+                    ? 'Langsung print via Bluetooth. Printer harus sudah di-pairing di Pengaturan HP.'
+                    : status,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, color: Colors.black54),
               ),
             ),
           ]),
