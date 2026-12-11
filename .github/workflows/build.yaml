@@ -39,12 +39,25 @@ jobs:
       - run: flutter pub run build_runner build --delete-conflicting-outputs
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --release
+      # ITERASI APK (11 Des): tiap run dapat nomor sendiri supaya APK baru
+      # TIDAK ketimpa / ketuker dengan APK lama di folder Download HP.
+      # Nama jadi misal: kalkulator-wingchun-v94-1112-0715-8120e46.apk
+      #   v94        = nomor run Flutter CI (selalu naik)
+      #   1112-0715  = tanggal-bulan & jam build (WIB)
+      #   8120e46    = 7 huruf awal commit
+      # --build-number ikut nomor run -> versionCode Android selalu naik,
+      # jadi APK baru selalu bisa dipasang menimpa APK lama.
+      - name: Siapkan nama APK bernomor
+        run: |
+          echo "NAMA_APK=kalkulator-wingchun-v${{ github.run_number }}-$(TZ=Asia/Jakarta date +%d%m-%H%M)-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      - name: Beri nama APK bernomor
+        run: cp build/app/outputs/flutter-apk/app-release.apk "${NAMA_APK}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: kalkulator-wingchun-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Ikhtisar file terpakai
-        run: dart tool/cek_file_terpakai.dart
+          name: ${{ env.NAMA_APK }}
+          path: ${{ env.NAMA_APK }}.apk
+          retention-days: 14
