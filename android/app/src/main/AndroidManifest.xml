@@ -1,4 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- PRINT THERMAL BLUETOOTH (10 Des): izin untuk sambung ke printer
+         thermal yang sudah di-pairing. Android 11 ke bawah pakai
+         BLUETOOTH + BLUETOOTH_ADMIN; Android 12+ pakai BLUETOOTH_CONNECT
+         ("Perangkat di sekitar"), diminta saat tombol Print ditap. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <application
         android:name="${applicationName}"
         android:label="KALKULATOR DAGANG"
