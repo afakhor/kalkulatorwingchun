@@ -36,6 +36,14 @@ dependencies:
   # Tanpa ini, pub get lolos tapi analyze gagal. Dependency lain tidak diubah.
   file_picker: ^8.1.0
   crypto: ^3.0.6
+  # PRINT THERMAL BLUETOOTH (10 Des): tombol Print langsung kirim struk
+  # ke printer thermal Bluetooth (ESC/POS), tanpa PDF / RawBT.
+  # - print_bluetooth_thermal -> sambung & kirim byte ke printer
+  # - permission_handler      -> minta izin "Perangkat di sekitar" (Android 12+)
+  # permission_handler SENGAJA ^11.4.0 (bukan 13.x): versi 13 butuh
+  # compileSdk 37 & minSdk 24, rawan bikin build APK gagal.
+  print_bluetooth_thermal: ^1.2.1
+  permission_handler: ^11.4.0
 
 dev_dependencies:
   flutter_test:
