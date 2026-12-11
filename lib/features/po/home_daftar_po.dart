@@ -4971,7 +4971,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         _fieldBorderAtas(label: 'Alamat', padat: true, controller: _alamatC),
         ...[  // V12: baris chip selalu tampil untuk tombol besar +.
           const SizedBox(height: 6),
-          SingleChildScrollView(
+          // FIX 2026-12-10: tombol hijau + DIPAKU di kanan, di luar
+          // daftar chip yang digeser. Dulu + ada di ujung daftar chip,
+          // jadi harus geser kanan mentok baru ketemu. Sekarang chip PO
+          // saja yang bisa digeser, tombol + selalu kelihatan.
+          Row(children: [
+            Expanded(
+              child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
               for (var pi = 0; pi < _poTersimpan.length; pi++)
@@ -4993,49 +4999,49 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                     onPressed: () => _poKeIndex(pi),
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Tooltip(
-                  message: 'Tambah barang ke PO ini (buka LS)',
-                  child: InkWell(
-                    // V12/V22: tombol besar + ini satu-satunya jalan nambah
-                    // baris ke PO yang sedang dibuka (pola 2). BUKAN tombol
-                    // buka PO baru — PO baru lahir dari tap LS (pola 1).
-                    // tap -> panel LS terbuka -> pilih barang ->
-                    // kembali ke kalkulator -> M+ iterasi -> = selesai.
-                    onTap: () {
-                      _commitSemuaBarisPO();
-                      // V16: kunci target tambah-baris = PO yang statusnya
-                      // tampil sekarang (revisi + index-nya). LS dibuka,
-                      // M+ iterasi, = nanti menambah baris ke PO ini.
-                      _tambahKePoRevisi = _poRevisi;
-                      _tambahKePoIndex = _poTerbukaIndex;
-                      _onTapTombolKuning('LS');
-                    },
-                    borderRadius: BorderRadius.circular(22),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF0F766E),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Center(
-                        child: Text(
-                          '+',
-                          style: TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
+            ]),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Tooltip(
+                message: 'Tambah barang ke PO ini (buka LS)',
+                child: InkWell(
+                  // V12/V22: tombol besar + ini satu-satunya jalan nambah
+                  // baris ke PO yang sedang dibuka (pola 2). BUKAN tombol
+                  // buka PO baru — PO baru lahir dari tap LS (pola 1).
+                  // tap -> panel LS terbuka -> pilih barang ->
+                  // kembali ke kalkulator -> M+ iterasi -> = selesai.
+                  onTap: () {
+                    _commitSemuaBarisPO();
+                    // V16: kunci target tambah-baris = PO yang statusnya
+                    // tampil sekarang (revisi + index-nya). LS dibuka,
+                    // M+ iterasi, = nanti menambah baris ke PO ini.
+                    _tambahKePoRevisi = _poRevisi;
+                    _tambahKePoIndex = _poTerbukaIndex;
+                    _onTapTombolKuning('LS');
+                  },
+                  borderRadius: BorderRadius.circular(22),
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF0F766E),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Center(
+                      child: Text(
+                        '+',
+                        style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ]),
-          ),
+          ]),
         ],
         if (tampilSaran) ...[
           const SizedBox(height: 4),
@@ -5195,7 +5201,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       // dan hitung ulang jumlah tiap baris.
                       onMPlus: () {
                         _poBarisDiedit = -1;
-                        _commitSemuaBarisPO();
+                        // FIX 2026-12-10: M+ kartu = pakai SEMUA isi kotak
+                        // baris ini, termasuk Harga & A (Angka Satuan).
+                        // Dulu tanpa pecahBaru, A yang diganti (1 -> 6)
+                        // diabaikan dan total tidak berubah.
+                        _commitSemuaBarisPO(pecahBaru: {i});
                         // V19: M+ kartu = revisi baris; = berikutnya tutup PO.
                         _habisMPlus = true;
                         _poPernahMPlus = true;
@@ -6900,7 +6910,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // baru masuk ke baris, dihitung ulang, lalu balik ke panel PO.
   // ON/C atau AC = batal, baris tidak berubah. ⌫ = hapus angka/step terakhir.
   void _mulaiModeStep(int i) {
-    _commitSemuaBarisPO();
+    // FIX 2026-12-10: Harga / A yang baru diketik di baris ini ikut
+    // dipakai dulu (pecahBaru), baru step ditambah di atasnya.
+    _commitSemuaBarisPO(pecahBaru: {i});
     final baris = _bacaBarisPO();
     if (i < 0 || i >= baris.length) return;
     setState(() {
@@ -6910,7 +6922,12 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       _stepModeOps = '';
       _stepModeAngka = '';
       _poBarisDiedit = -1;
-      _tombolKuningAktif = ''; // tutup panel PO -> keypad kelihatan
+      _tombolKuningAktif = ''; // tutup panel kuning
+      // FIX 2026-12-10: layar PO - Daftar Item tampil selama poTerbuka
+      // = true, dan di sana keypad disembunyikan. Jadi poTerbuka harus
+      // false supaya layar kalkulator + keypad + strip POT kelihatan.
+      // _keluarModeStep() mengembalikan poTerbuka = true.
+      poTerbuka = false;
       _resetKeyboard();
       _tampilModeStep();
     });
