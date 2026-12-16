@@ -8549,8 +8549,11 @@ class PoHomescreenSync {
       var jumlahPo = 0;
 
       // Urutan dari _poTersimpan dipertahankan (terbaru dulu).
-      // Batasi 100 PO terbaru supaya data tidak terlalu besar.
-      final daftar = poTersimpan.take(100).toList();
+      // V18 FILTER WIDGET: batas dinaikkan 100 -> 1000 PO terbaru
+      // supaya search tanggal/range/customer dan omset widget tidak
+      // diam-diam kehilangan PO lama. Snapshot tetap dibatasi supaya
+      // SharedPreferences dan refresh widget tidak terlalu berat.
+      final daftar = poTersimpan.take(1000).toList();
 
       // Kelompokkan: kastamer -> tanggal (per hari) -> PO.
       final perKastamer = <String, Map<String, List<Map<String, dynamic>>>>{};
