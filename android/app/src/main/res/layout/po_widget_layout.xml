@@ -30,31 +30,157 @@
             android:textColor="#666666" />
     </LinearLayout>
 
+    <!-- V18 FILTER: Tanggal | Customer | Omset.
+         Default Tanggal = Hari ini, Customer = Semua customer (null),
+         Omset = total hari ini. Tap Tanggal membuka kalender, tap
+         Customer membuka search auto-complete. Tidak ada teks kecil
+         tambahan di bawah nilai filter. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp">
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
 
-        <TextView
-            android:id="@+id/widget_jumlah"
+        <LinearLayout
+            android:id="@+id/filter_tanggal"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="0 PO"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:textColor="@android:color/black" />
+            android:layout_weight="1.05"
+            android:layout_marginEnd="4dp"
+            android:orientation="vertical"
+            android:background="@drawable/po_widget_filter_box"
+            android:padding="7dp">
 
-        <TextView
-            android:id="@+id/widget_total"
-            android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:src="@drawable/ic_widget_calendar"
+                    android:contentDescription="Tanggal" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="3dp"
+                    android:text="TANGGAL"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:textColor="#666666"
+                    android:singleLine="true" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/filter_tanggal_nilai"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="2dp"
+                android:text="Hari ini"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="@android:color/black"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:maxLines="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/filter_customer"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="Total Rp 0"
-            android:textSize="12sp"
-            android:textColor="@android:color/black" />
+            android:layout_weight="1.2"
+            android:layout_marginEnd="4dp"
+            android:orientation="vertical"
+            android:background="@drawable/po_widget_filter_box"
+            android:padding="7dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:src="@drawable/ic_widget_search"
+                    android:contentDescription="Customer" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="3dp"
+                    android:text="CUSTOMER"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:textColor="#666666"
+                    android:singleLine="true" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/filter_customer_nilai"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="2dp"
+                android:text="Semua customer"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="@android:color/black"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:maxLines="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/filter_omset"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1.15"
+            android:orientation="vertical"
+            android:background="@drawable/po_widget_filter_omset"
+            android:padding="7dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:src="@drawable/ic_widget_chart"
+                    android:contentDescription="Omset" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="3dp"
+                    android:text="OMSET"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:textColor="#DBEAFE"
+                    android:singleLine="true" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/filter_omset_nilai"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="2dp"
+                android:text="Rp 0"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="@android:color/white"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:maxLines="1" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- V17 SCROLL: daftar kastamer > tanggal > PO sekarang ListView,
