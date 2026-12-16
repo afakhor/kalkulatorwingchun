@@ -48,6 +48,13 @@ jobs:
           # baris digambar di PoWidgetService.kt.
           SERVICE="android/app/src/main/kotlin/com/example/kalkulator_po/PoWidgetService.kt"
           grep -Fq "V17" "$PROVIDER" || gagal "PoWidgetProvider.kt bukan V17 (scroll)"
+          grep -Fq "V18" "$PROVIDER" || gagal "PoWidgetProvider.kt bukan V18 (filter tanggal/customer/omset)"
+          FILTER="android/app/src/main/kotlin/com/example/kalkulator_po/PoWidgetFilter.kt"
+          FILTER_ACTIVITY="android/app/src/main/kotlin/com/example/kalkulator_po/PoWidgetFilterActivity.kt"
+          grep -Fq "object PoWidgetFilter" "$FILTER" || gagal "PoWidgetFilter.kt tidak ada"
+          grep -Fq "MODE_TODAY" "$FILTER" || gagal "PoWidgetFilter.kt tidak ada default hari ini"
+          grep -Fq "class PoWidgetFilterActivity" "$FILTER_ACTIVITY" || gagal "PoWidgetFilterActivity.kt tidak ada"
+          grep -Fq "Auto complete" "$FILTER_ACTIVITY" || gagal "PoWidgetFilterActivity.kt tidak ada auto complete customer"
           grep -Fq "setRemoteAdapter(R.id.daftar_list" "$PROVIDER" || gagal "PoWidgetProvider.kt tidak memasang adapter ke daftar_list"
           grep -Fq "setPendingIntentTemplate" "$PROVIDER" || gagal "PoWidgetProvider.kt tidak ada setPendingIntentTemplate (tap baris mati)"
           for f in barisPo barisKastamer barisTanggal btn_po_edit setOnClickFillInIntent; do
@@ -65,6 +72,9 @@ jobs:
 
           echo "== 4. po_widget_layout.xml =="
           grep -Fq 'android:id="@+id/daftar_list"' "$LAYOUT" || gagal "po_widget_layout.xml tidak ada daftar_list (ListView scroll V17)"
+          for id in filter_tanggal filter_customer filter_omset filter_tanggal_nilai filter_customer_nilai filter_omset_nilai; do
+            grep -Fq "$id" "$LAYOUT" || gagal "po_widget_layout.xml tidak ada id filter $id"
+          done
           # Cek TAG-nya (<ScrollView), bukan kata di komentar: file V4b
           # menyebut kata ScrollView di komentar ("V4b buang ScrollView"),
           # itu bukan tag dan tidak boleh bikin cek gagal.
@@ -91,6 +101,7 @@ jobs:
           # singleTask dan singleTop dua-duanya jalan dengan onNewIntent di MainActivity.
           grep -Eq 'android:launchMode="single(Top|Task)"' "$MANIFEST" || gagal "AndroidManifest.xml MainActivity bukan singleTop/singleTask"
           grep -Fq "PoWidgetProvider" "$MANIFEST" || gagal "AndroidManifest.xml tidak ada receiver PoWidgetProvider"
+          grep -Fq "PoWidgetFilterActivity" "$MANIFEST" || gagal "AndroidManifest.xml tidak ada activity filter widget"
           grep -Fiq 'android:label="Kalkulator Dagang"' "$MANIFEST" || gagal "AndroidManifest.xml label bukan Kalkulator Dagang"
           echo "✅ AndroidManifest.xml OK"
 
