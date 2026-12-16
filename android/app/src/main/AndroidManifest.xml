@@ -42,6 +42,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/po_widget_info" />
         </receiver>
+        <!-- V18 FILTER WIDGET: popup kalender + search customer.
+             Dibuka dari tap Tanggal/Customer di homescreen widget.
+             exported=false cukup karena dibuka lewat PendingIntent
+             milik aplikasi sendiri. -->
+        <activity
+            android:name=".PoWidgetFilterActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.Light.Dialog"
+            android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".PoWidgetService"
             android:enabled="true"
