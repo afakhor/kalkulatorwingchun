@@ -9,8 +9,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.RemoteViews
-import org.json.JSONArray
-import org.json.JSONObject
 
 /// Provider homescreen widget Arsip PO.
 ///
@@ -32,6 +30,15 @@ import org.json.JSONObject
 ///     aksi + kunci folder / dbId PO.
 /// onReceive di bawah tetap sama seperti V10: toggle folder atau teruskan
 /// aksi PO ke Dart lewat SharedPreferences.
+///
+/// V18 — FILTER TANGGAL + CUSTOMER + OMSET:
+/// Di bawah header ada tab filter 3 kolom: Tanggal | Customer | Omset.
+/// Default tanggal = hari ini, customer = null (semua customer), jadi
+/// omset awal adalah total hari ini. Tap Tanggal/Customer membuka
+/// PoWidgetFilterActivity (kalender / search auto-complete) karena
+/// RemoteViews widget tidak bisa menampung kolom ketik. Pilihan filter
+/// disimpan PoWidgetFilter; provider dan service membaca keadaan yang
+/// sama supaya label, omset, dan daftar folder selalu sinkron.
 class PoWidgetProvider : AppWidgetProvider() {
 
     companion object {
@@ -46,6 +53,15 @@ class PoWidgetProvider : AppWidgetProvider() {
         const val KEY_KUNCI = "kunci"
         const val KEY_AKSI = "aksi"
         const val KEY_DBID = "dbId"
+
+        /// Gambar ulang semua widget Arsip PO dari Activity filter.
+        fun refreshSemua(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, PoWidgetProvider::class.java)
+            )
+            PoWidgetProvider().onUpdate(context, manager, ids)
+        }
     }
 
     override fun onUpdate(
@@ -73,16 +89,67 @@ class PoWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_header, bukaApp)
 
-            // Ringkasan atas: jumlah PO + total semua PO.
-            val rows = bacaRows(context)
-            val totalSemua = rows.fold(0.0) { acc, r ->
-                acc + if (r.optString("t") == "p") r.optDouble("total", 0.0) else 0.0
-            }
-            val jumlahPo = rows.count { it.optString("t") == "p" }
-            views.setTextViewText(R.id.widget_jumlah, "$jumlahPo PO")
+            // V18: tab filter di bawah header. Omset otomatis mengikuti
+            // tanggal saja, customer saja, atau tanggal + customer.
+            val rows = PoWidgetFilter.readRows(context)
+            val filter = PoWidgetFilter.read(context)
+            val hasil = PoWidgetFilter.filteredPo(rows, filter)
             views.setTextViewText(
-                R.id.widget_total,
-                "Total Rp ${formatRibuan(totalSemua)}"
+                R.id.filter_tanggal_nilai,
+                PoWidgetFilter.dateLabel(filter)
+            )
+            views.setTextViewText(
+                R.id.filter_customer_nilai,
+                filter.customer ?: "Semua customer"
+            )
+            views.setTextViewText(
+                R.id.filter_omset_nilai,
+                "Rp ${PoWidgetFilter.formatRibuan(hasil.sumOf { it.optDouble("total", 0.0) })}"
+            )
+            views.setTextViewText(
+                R.id.widget_kosong,
+                if (rows.none { it.optString("t") == "p" }) {
+                    "Belum ada PO."
+                } else {
+                    "Tidak ada PO pada filter ini."
+                }
+            )
+
+            // Pertama kali widget tampil, buka folder hasil filter
+            // default (hari ini) supaya PO hari ini langsung terlihat.
+            // Hanya sekali: sesudah user menutup folder manual, keadaan
+            // itu dihormati pada refresh berikutnya.
+            val prefsBuka = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
+            if (!prefsBuka.contains(PREFS_BUKA) && hasil.isNotEmpty()) {
+                prefsBuka.edit()
+                    .putStringSet(PREFS_BUKA, PoWidgetFilter.openKeys(rows, filter))
+                    .apply()
+            }
+
+            // Tap Tanggal -> popup kalender. Tap Customer -> popup
+            // search auto-complete. Request code + data URI dibedakan
+            // supaya PendingIntent tidak tertukar (extras saja tidak
+            // cukup membedakan PendingIntent).
+            fun filterPendingIntent(mode: String, requestCode: Int): PendingIntent {
+                val intent = Intent(context, PoWidgetFilterActivity::class.java).apply {
+                    putExtra(PoWidgetFilterActivity.EXTRA_MODE, mode)
+                    data = Uri.parse("po-widget-filter://$mode")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                return PendingIntent.getActivity(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            views.setOnClickPendingIntent(
+                R.id.filter_tanggal,
+                filterPendingIntent(PoWidgetFilterActivity.MODE_DATE, 9201)
+            )
+            views.setOnClickPendingIntent(
+                R.id.filter_customer,
+                filterPendingIntent(PoWidgetFilterActivity.MODE_CUSTOMER, 9202)
             )
 
             // V17: sambungkan ListView ke PoWidgetService. data URI dibuat
@@ -172,42 +239,4 @@ class PoWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    // Gambar ulang semua widget Arsip PO (onUpdate -> data dibaca ulang).
-    private fun refreshSemua(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(
-            ComponentName(context, PoWidgetProvider::class.java)
-        )
-        onUpdate(context, manager, ids)
-    }
-
-    // Baca snapshot arsip PO yang ditulis PoHomescreenSync.simpan() di Dart:
-    // file 'FlutterSharedPreferences', key 'flutter.po_widget_data'.
-    private fun bacaRows(context: Context): List<JSONObject> {
-        return try {
-            val prefs = context.getSharedPreferences(
-                "FlutterSharedPreferences",
-                Context.MODE_PRIVATE
-            )
-            val json = prefs.getString("flutter.po_widget_data", null) ?: return emptyList()
-            val obj = JSONObject(json)
-            val arr = obj.optJSONArray("rows") ?: JSONArray()
-            List(arr.length()) { i -> arr.getJSONObject(i) }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun formatRibuan(nilai: Double): String {
-        val bulat = nilai.toLong()
-        val teks = bulat.toString()
-        val hasil = StringBuilder()
-        var hitung = 0
-        for (i in teks.length - 1 downTo 0) {
-            hasil.insert(0, teks[i])
-            hitung++
-            if (hitung % 3 == 0 && i > 0) hasil.insert(0, '.')
-        }
-        return hasil.toString()
-    }
 }
