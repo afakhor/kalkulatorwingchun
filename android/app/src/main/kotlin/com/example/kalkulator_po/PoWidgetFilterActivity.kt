@@ -562,15 +562,13 @@ class PoWidgetFilterActivity : Activity() {
 
     private fun saveAndFinish(newState: PoWidgetFilter.State) {
         PoWidgetFilter.write(this, newState)
-        // Buka folder customer/tanggal hasil filter supaya PO-nya
-        // langsung terlihat di widget. User tetap bisa menutupnya
-        // manual sesudah itu.
+        // V19: setiap filter diterapkan, tutup semua folder.
+        // Widget menampilkan folder customer biru saja + totalnya;
+        // detail baru muncul sesudah user men-tap satu folder.
         getSharedPreferences(PoWidgetProvider.PREFS_BUKA, MODE_PRIVATE)
             .edit()
-            .putStringSet(
-                PoWidgetProvider.PREFS_BUKA,
-                PoWidgetFilter.openKeys(rows, newState)
-            )
+            .putStringSet(PoWidgetProvider.PREFS_BUKA, emptySet())
+            .putBoolean(PoWidgetProvider.PREFS_V19_RAPI, true)
             .apply()
         PoWidgetProvider.refreshSemua(this)
         finish()

@@ -39,6 +39,12 @@ import android.widget.RemoteViews
 /// RemoteViews widget tidak bisa menampung kolom ketik. Pilihan filter
 /// disimpan PoWidgetFilter; provider dan service membaca keadaan yang
 /// sama supaya label, omset, dan daftar folder selalu sinkron.
+///
+/// V19 — FOLDER BIRU SAJA SESUDAH FILTER:
+/// Setiap filter diterapkan, semua folder ditutup. Yang tampil hanya
+/// folder customer biru + totalnya. Tap satu folder biru membuka
+/// detail customer itu saja (accordion); folder lain otomatis tutup.
+/// Tanda panah tetap seperti semula: ▶ tertutup, ▼ terbuka.
 class PoWidgetProvider : AppWidgetProvider() {
 
     companion object {
@@ -50,6 +56,7 @@ class PoWidgetProvider : AppWidgetProvider() {
         const val ACTION_HAPUS_PO = "PO_WIDGET_HAPUS_PO"
         const val ACTION_KLIK_BARIS = "PO_WIDGET_KLIK_BARIS"
         const val PREFS_BUKA = "po_widget_buka"
+        const val PREFS_V19_RAPI = "po_widget_v19_rapi"
         const val KEY_KUNCI = "kunci"
         const val KEY_AKSI = "aksi"
         const val KEY_DBID = "dbId"
@@ -100,7 +107,7 @@ class PoWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(
                 R.id.filter_customer_nilai,
-                filter.customer ?: "Semua customer"
+                filter.customer ?: "Semua"
             )
             views.setTextViewText(
                 R.id.filter_omset_nilai,
@@ -115,14 +122,14 @@ class PoWidgetProvider : AppWidgetProvider() {
                 }
             )
 
-            // Pertama kali widget tampil, buka folder hasil filter
-            // default (hari ini) supaya PO hari ini langsung terlihat.
-            // Hanya sekali: sesudah user menutup folder manual, keadaan
-            // itu dihormati pada refresh berikutnya.
+            // V19: sekali sesudah update, tutup semua folder yang
+            // sebelumnya dibuka otomatis oleh V18. Sesudah itu keadaan
+            // buka/tutup manual user dihormati pada refresh biasa.
             val prefsBuka = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
-            if (!prefsBuka.contains(PREFS_BUKA) && hasil.isNotEmpty()) {
+            if (!prefsBuka.getBoolean(PREFS_V19_RAPI, false)) {
                 prefsBuka.edit()
-                    .putStringSet(PREFS_BUKA, PoWidgetFilter.openKeys(rows, filter))
+                    .putStringSet(PREFS_BUKA, emptySet())
+                    .putBoolean(PREFS_V19_RAPI, true)
                     .apply()
             }
 
@@ -195,12 +202,44 @@ class PoWidgetProvider : AppWidgetProvider() {
         val kunci = intent.getStringExtra(KEY_KUNCI)
         val dbId = intent.getIntExtra(KEY_DBID, -1)
 
-        // Tap folder: toggle buka/tutup folder itu saja, tetap di tempat.
+        // V19 tap folder = accordion rapi:
+        // - Folder biru dibuka: folder customer lain otomatis tutup.
+        //   Kalau customer itu hanya punya satu tanggal hasil filter,
+        //   tanggalnya sekalian dibuka supaya PO langsung terlihat.
+        //   Kalau tanggalnya banyak, yang tampil folder kuningnya dulu.
+        // - Folder kuning dibuka: tanggal lain customer yang sama tutup.
+        // Tanda panah tidak diubah: ▶ tertutup, ▼ terbuka.
         if (!kunci.isNullOrEmpty()) {
             val prefs = context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
             val buka = prefs.getStringSet(PREFS_BUKA, emptySet())?.toMutableSet()
                 ?: mutableSetOf()
-            if (buka.contains(kunci)) buka.remove(kunci) else buka.add(kunci)
+            if (buka.contains(kunci)) {
+                buka.remove(kunci)
+                if (kunci.startsWith("k:")) {
+                    val customer = kunci.removePrefix("k:")
+                    buka.removeAll { it.startsWith("d:$customer|") }
+                }
+            } else if (kunci.startsWith("k:")) {
+                val customer = kunci.removePrefix("k:")
+                buka.clear()
+                buka.add(kunci)
+                val rows = PoWidgetFilter.readRows(context)
+                val filter = PoWidgetFilter.read(context)
+                val tanggalHasil = PoWidgetFilter.filteredPo(rows, filter)
+                    .filter { it.optString("pelanggan") == customer }
+                    .map { it.optString("tanggal") }
+                    .distinct()
+                if (tanggalHasil.size == 1) {
+                    buka.add("d:$customer|${tanggalHasil.first()}")
+                }
+            } else if (kunci.startsWith("d:")) {
+                val customer = kunci.removePrefix("d:").substringBefore("|")
+                buka.removeAll { it.startsWith("d:$customer|") }
+                buka.add("k:$customer")
+                buka.add(kunci)
+            } else {
+                buka.add(kunci)
+            }
             prefs.edit().putStringSet(PREFS_BUKA, buka).apply()
             refreshSemua(context)
             return

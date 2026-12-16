@@ -101,6 +101,8 @@ const _androidWidget = [
   'android/app/src/main/res/drawable/ic_widget_calendar.xml', // Ikon tanggal
   'android/app/src/main/res/drawable/ic_widget_search.xml', // Ikon search customer
   'android/app/src/main/res/drawable/ic_widget_chart.xml', // Ikon omset
+  'android/app/src/main/res/drawable/po_widget_folder_customer_bg.xml', // Sentuh folder biru (V19)
+  'android/app/src/main/res/drawable/po_widget_folder_tanggal_bg.xml', // Sentuh folder kuning (V19)
 ];
 
 // Baris yang WAJIB ada di AndroidManifest.xml (dicari sebagai teks).

@@ -134,18 +134,9 @@ object PoWidgetFilter {
     fun omset(rows: List<JSONObject>, state: State): Double =
         filteredPo(rows, state).sumOf { it.optDouble("total", 0.0) }
 
-    /// Kunci folder yang dibuka otomatis untuk hasil filter, supaya
-    /// PO hasil search langsung terlihat tanpa tap folder satu-satu.
-    /// Sesudah itu user tetap bisa menutup foldernya manual.
-    fun openKeys(rows: List<JSONObject>, state: State): Set<String> {
-        val keys = mutableSetOf<String>()
-        filteredPo(rows, state).forEach { row ->
-            val customer = row.optString("pelanggan")
-            keys.add("k:$customer")
-            keys.add("d:$customer|${row.optString("tanggal")}")
-        }
-        return keys
-    }
+    /// V19: tidak ada folder yang dibuka otomatis sesudah filter.
+    /// Widget mulai dari folder customer biru saja; detail dibuka
+    /// manual satu per satu (accordion di PoWidgetProvider).
 
     fun customerNames(rows: List<JSONObject>): List<String> =
         rows.asSequence()
@@ -174,7 +165,7 @@ object PoWidgetFilter {
 
     fun dateLabel(state: State): String {
         val (start, end) = state.range()
-        if (start == null || end == null) return "Semua tanggal"
+        if (start == null || end == null) return "Semua"
         if (state.mode == MODE_TODAY) return "Hari ini"
         if (start == end) return formatDate(start)
         return formatRange(start, end)
