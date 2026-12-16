@@ -16,6 +16,11 @@ import org.json.JSONObject
 ///  - getViewAt(i) = gambar baris ke-i.
 /// Klik tiap baris/ikon diisi pakai setOnClickFillInIntent, lalu
 /// ditempel Android ke "amplop" setPendingIntentTemplate di provider.
+///
+/// V18 FILTER: baris disaring dulu oleh PoWidgetFilter (tanggal +
+/// customer). Folder customer/tanggal hanya tampil kalau masih punya
+/// PO hasil filter, dan total di folder adalah total hasil filter,
+/// bukan total sepanjang masa.
 class PoWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
         PoWidgetFactory(applicationContext)
@@ -25,26 +30,42 @@ private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.Rem
 
     private var rows: List<JSONObject> = emptyList()
     private var buka: Set<String> = emptySet()
+    private var totalCustomer: Map<String, Double> = emptyMap()
+    private var totalCustomerTanggal: Map<String, Double> = emptyMap()
 
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
         buka = ctx.getSharedPreferences(PoWidgetProvider.PREFS_BUKA, Context.MODE_PRIVATE)
             .getStringSet(PoWidgetProvider.PREFS_BUKA, emptySet())?.toSet() ?: emptySet()
-        val semua = try {
-            val raw = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                .getString("flutter.po_widget_data", null)
-            val arr = if (raw == null) null else JSONObject(raw).optJSONArray("rows")
-            if (arr == null) emptyList() else List(arr.length()) { i -> arr.getJSONObject(i) }
-        } catch (_: Exception) {
-            emptyList()
-        }
-        // Sama seperti V10: hanya baris dari folder yang terbuka yang tampil.
+        val semua = PoWidgetFilter.readRows(ctx)
+        val filter = PoWidgetFilter.read(ctx)
+        val hasil = PoWidgetFilter.filteredPo(semua, filter)
+
+        // Total folder mengikuti hasil filter tanggal/customer.
+        totalCustomer = hasil.groupBy { it.optString("pelanggan") }
+            .mapValues { (_, daftar) -> daftar.sumOf { it.optDouble("total", 0.0) } }
+        totalCustomerTanggal = hasil.groupBy {
+            "${it.optString("pelanggan")}|${it.optString("tanggal")}"
+        }.mapValues { (_, daftar) -> daftar.sumOf { it.optDouble("total", 0.0) } }
+
+        // Folder yang masih punya PO hasil filter.
+        val customerHasil = hasil.map { it.optString("pelanggan") }.toSet()
+        val customerTanggalHasil = hasil.map {
+            "${it.optString("pelanggan")}|${it.optString("tanggal")}"
+        }.toSet()
+
+        // Saring filter dulu, lalu sama seperti V10: tanggal hanya
+        // tampil kalau folder customer dibuka, PO hanya tampil kalau
+        // folder customer DAN tanggal dibuka.
         rows = semua.filter { row ->
             when (row.optString("t")) {
-                "k" -> true
-                "d" -> buka.contains("k:${row.optString("nama")}")
-                "p" -> buka.contains("k:${row.optString("pelanggan")}") &&
+                "k" -> customerHasil.contains(row.optString("nama"))
+                "d" -> customerTanggalHasil.contains(
+                    "${row.optString("nama")}|${row.optString("tanggal")}"
+                ) && buka.contains("k:${row.optString("nama")}")
+                "p" -> PoWidgetFilter.poMatches(row, filter) &&
+                    buka.contains("k:${row.optString("pelanggan")}") &&
                     buka.contains("d:${row.optString("pelanggan")}|${row.optString("tanggal")}")
                 else -> false
             }
@@ -76,7 +97,7 @@ private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.Rem
         val kunci = "k:$nama"
         return RemoteViews(ctx.packageName, R.layout.po_widget_row_kastamer).apply {
             setTextViewText(R.id.row_kastamer_nama, nama)
-            setTextViewText(R.id.row_kastamer_total, "Rp ${formatRibuan(row.optDouble("total", 0.0))}")
+            setTextViewText(R.id.row_kastamer_total, "Rp ${formatRibuan(totalCustomer[nama] ?: 0.0)}")
             setTextViewText(R.id.row_kastamer_panah, if (buka.contains(kunci)) "▼" else "▶")
             setOnClickFillInIntent(R.id.baris_kastamer, isiFolder(kunci))
         }
@@ -88,7 +109,7 @@ private class PoWidgetFactory(private val ctx: Context) : RemoteViewsService.Rem
         val kunci = "d:${row.optString("nama")}|$tanggal"
         return RemoteViews(ctx.packageName, R.layout.po_widget_row_tanggal).apply {
             setTextViewText(R.id.row_tanggal_teks, tanggal)
-            setTextViewText(R.id.row_tanggal_total, "Rp ${formatRibuan(row.optDouble("total", 0.0))}")
+            setTextViewText(R.id.row_tanggal_total, "Rp ${formatRibuan(totalCustomerTanggal["${row.optString("nama")}|$tanggal"] ?: 0.0)}")
             setTextViewText(R.id.row_tanggal_panah, if (buka.contains(kunci)) "▼" else "▶")
             setOnClickFillInIntent(R.id.baris_tanggal, isiFolder(kunci))
         }
