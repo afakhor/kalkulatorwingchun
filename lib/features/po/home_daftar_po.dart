@@ -7079,7 +7079,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // Sama seperti OFF di kalkulator umum. Tidak menghapus PO, step,
     // memori, atau data apa pun — PO yang sudah tersimpan sudah aman di DB.
     if (t == '📴') {
-      SystemNavigator.pop();
+      // V20: OFF = tutup aplikasi + widget kembali ke default
+      // (Hari ini + semua customer). Reset dulu, baru tutup.
+      PoHomescreenSync.resetFilterWidget().whenComplete(() {
+        SystemNavigator.pop();
+      });
       return;
     }
     setState(() {
@@ -7886,12 +7890,6 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   const Text('Draft Kilat ⚡',
                       style: TextStyle(
                           fontSize: 15, fontWeight: FontWeight.bold)),
-                  const Text(
-                    'Baris 1 nama barang, @varian harga satuanDasar, '
-                    '+satuan xIsi unit (= nominal manual bila ada). '
-                    'Code dan Kategori diisi di sini, sama seperti form.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
-                  ),
                   const SizedBox(height: 8),
                   Row(children: [
                     Expanded(
@@ -8052,12 +8050,6 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                     ],
                   ],
                   const SizedBox(height: 6),
-                  const Text(
-                    'Di bawah ini form yang sama persis: hasil uraian draft '
-                    'sudah terisi di field-nya. Simpan memakai tombol '
-                    'Simpan Barang yang sama.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
-                  ),
                 ],
               ),
             );
@@ -8088,6 +8080,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 12),
                   if (kilat) seksiKilat(),
+                  // LS KILAT bersih: mode kilat hanya kartu + tombol
+                  // Simpan. Form lama di bawah kartu disembunyikan
+                  // (datanya tetap sama, draft mengisi state yang sama).
+                  if (!kilat) ...[
                   Row(children: [
                     Expanded(
                         child: TextField(
@@ -8478,6 +8474,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                       ),
                     );
                   }),
+                  ],
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
@@ -8991,6 +8988,16 @@ class PoHomescreenSync {
   static const _keyData = 'po_widget_data';
   static const _keyBuka = 'po_widget_buka_dbid';
   static const _keyAksi = 'po_widget_aksi';
+
+  /// V20: kembalikan filter widget ke default (Hari ini + semua
+  /// customer). Dipanggil tombol OFF sebelum aplikasi ditutup.
+  static Future<void> resetFilterWidget() async {
+    try {
+      await _channel.invokeMethod('reset_filter');
+    } catch (_) {
+      // Channel belum siap: widget tetap reset sendiri saat hari berganti.
+    }
+  }
 
   /// Kirim snapshot [_poTersimpan] ke homescreen widget.
   /// Panggil setiap kali arsip berubah: sesudah _muatDariDB, sesudah simpan PO,

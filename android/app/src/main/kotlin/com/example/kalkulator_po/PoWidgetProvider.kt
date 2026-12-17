@@ -76,6 +76,16 @@ class PoWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        // V20: hari berganti -> filter kembali ke default
+        // (Hari ini + semua customer), folder tertutup rapi.
+        if (PoWidgetFilter.hariBerganti(context)) {
+            PoWidgetFilter.resetDefault(context)
+            context.getSharedPreferences(PREFS_BUKA, Context.MODE_PRIVATE)
+                .edit()
+                .putStringSet(PREFS_BUKA, emptySet())
+                .putBoolean(PREFS_V19_RAPI, true)
+                .apply()
+        }
         for (widgetId in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.po_widget_layout)
 

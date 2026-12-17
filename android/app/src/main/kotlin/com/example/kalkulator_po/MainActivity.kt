@@ -15,7 +15,18 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "po_widget")
             .setMethodCallHandler { call, result ->
-                if (call.method == "update") {
+                if (call.method == "reset_filter") {
+                    // V20: tombol OFF -> widget kembali ke default
+                    // (Hari ini + semua customer), folder tertutup.
+                    PoWidgetFilter.resetDefault(this)
+                    getSharedPreferences(PoWidgetProvider.PREFS_BUKA, Context.MODE_PRIVATE)
+                        .edit()
+                        .putStringSet(PoWidgetProvider.PREFS_BUKA, emptySet())
+                        .putBoolean(PoWidgetProvider.PREFS_V19_RAPI, true)
+                        .apply()
+                    PoWidgetProvider.refreshSemua(this)
+                    result.success(true)
+                } else if (call.method == "update") {
                     val manager = AppWidgetManager.getInstance(this)
                     val ids = manager.getAppWidgetIds(
                         ComponentName(this, PoWidgetProvider::class.java)

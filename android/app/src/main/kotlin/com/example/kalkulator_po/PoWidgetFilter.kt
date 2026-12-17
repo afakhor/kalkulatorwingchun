@@ -24,6 +24,7 @@ object PoWidgetFilter {
     private const val KEY_START = "tanggal_mulai"
     private const val KEY_END = "tanggal_selesai"
     private const val KEY_CUSTOMER = "customer"
+    private const val KEY_HARI = "hari_terakhir"
 
     const val MODE_TODAY = "today"
     const val MODE_SINGLE = "single"
@@ -57,6 +58,29 @@ object PoWidgetFilter {
             end = prefs.getString(KEY_END, null),
             customer = customer
         )
+    }
+
+    /// V20: kembali ke default (Hari ini + semua customer).
+    /// Dipanggil saat hari berganti dan saat tombol OFF ditekan.
+    fun resetDefault(context: Context) {
+        write(context, State())
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_HARI, todayIso())
+            .apply()
+    }
+
+    /// V20: true bila hari sudah berganti sejak filter terakhir dipakai.
+    /// Sekalian mencatat hari ini supaya cek berikutnya tidak mengulang.
+    fun hariBerganti(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val terakhir = prefs.getString(KEY_HARI, null)
+        val hariIni = todayIso()
+        if (terakhir == hariIni) return false
+        prefs.edit().putString(KEY_HARI, hariIni).apply()
+        // Pertama kali sesudah update (belum ada penanda): jangan reset,
+        // hormati filter yang sedang dipakai user.
+        return terakhir != null
     }
 
     fun write(context: Context, state: State) {
