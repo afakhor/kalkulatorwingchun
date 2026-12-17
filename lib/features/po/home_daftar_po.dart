@@ -24,6 +24,7 @@ import 'po_models.dart';
 import '../nota/nota_hash.dart'; // SEGEL: acakGaram + segelUntuk
 import 'po_provider.dart';
 import 'keterangan_step.dart';
+import 'draft_kilat.dart'; // LS KILAT: parser draft @varian/+satuan
 
 class SatuanItem {
   SatuanItem({
@@ -3764,12 +3765,18 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         SizedBox(
           height: 36,
           width: 36,
-          child: FilledButton(
+          child: GestureDetector(
+            // LS KILAT: tap + = form Tambah Barang seperti semula,
+            // tekan lama + = draft kilat @varian/+satuan. Algoritma dan
+            // flow simpan kedua jalur sama persis (satu sheet, satu state).
+            onLongPress: () => bukaFormTambahBarang(kilat: true),
+            child: FilledButton(
             onPressed: bukaFormTambahBarang,
             style: FilledButton.styleFrom(
                 padding: EdgeInsets.zero, shape: const CircleBorder()),
             child: const Text('+',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            ),
           ),
         ),
       ]),
@@ -7500,7 +7507,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     });
   }
 
-  void bukaFormTambahBarang({Map<String, dynamic>? barangEdit}) {
+  void bukaFormTambahBarang({Map<String, dynamic>? barangEdit, bool kilat = false}) {
     _diFormTambahBarang = true;
     final edit = barangEdit != null;
     final kodeLama = edit ? '${barangEdit["kode"] ?? ''}' : '';
@@ -7607,6 +7614,76 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             satuanBaru: '')
       ];
     }
+    // LS KILAT: draft teks diurai ke state form yang SAMA (kodeCtrl,
+    // namaCtrl, kategoriPilih, unitCtrl, varianCtrls, hargaCtrls,
+    // satuanPerVarian). Tidak ada kode/kategori otomatis diam-diam dan
+    // tidak ada jalur simpan kedua: tombol Simpan Barang di bawah sheet
+    // ini yang dipakai kedua jalur.
+    final draftCtrl =
+        TextEditingController(text: kilat ? queryLS.trim() : '');
+    String? editKilat; // 'nama' | 'v<gi>' | 's<gi>-<ui>'
+    final eCtrls = <String, TextEditingController>{};
+    TextEditingController eCtrl(String k, String awal) {
+      final c = eCtrls.putIfAbsent(k, () => TextEditingController());
+      c.text = awal;
+      return c;
+    }
+
+    void terapkanDraft(String teks) {
+      final d = parseDraftKilat(teks);
+      namaCtrl.text = d.nama;
+      varianCtrls.clear();
+      hargaCtrls.clear();
+      satuanPerVarian = [];
+      if (d.varian.isEmpty) {
+        varianCtrls.add(TextEditingController());
+        hargaCtrls.add(TextEditingController());
+        satuanPerVarian = [_satuanBaruKosong()];
+        return;
+      }
+      for (final v in d.varian) {
+        varianCtrls.add(TextEditingController(text: v.nama));
+        final hargaTeks = v.harga == v.harga.roundToDouble()
+            ? '${v.harga.round()}'
+            : '${v.harga}';
+        hargaCtrls.add(TextEditingController(text: hargaTeks));
+        final dasar = SatuanItem(
+            satuan: v.satuanDasar,
+            dasar: true,
+            qty: '1',
+            isi: '1',
+            op: 'x',
+            nominal: '',
+            satuanBaru: '');
+        refreshNominal(dasar, hargaTeks: hargaTeks);
+        final grup = <SatuanItem>[dasar];
+        for (final st in v.satuan) {
+          final item = SatuanItem(
+              satuan: st.nama,
+              dasar: false,
+              qty: '1',
+              isi: st.isi == st.isi.roundToDouble()
+                  ? '${st.isi.round()}'
+                  : '${st.isi}',
+              op: st.op,
+              nominal: '',
+              satuanBaru: st.unit);
+          if (st.nominalManual != null) {
+            // Nominal manual tidak ditimpa rumus, sama seperti form lama.
+            item.nominalManual = true;
+            item.nominalCtrl.text = '${st.nominalManual!.round()}';
+          } else {
+            refreshNominal(item, hargaTeks: hargaTeks);
+          }
+          grup.add(item);
+        }
+        satuanPerVarian.add(grup);
+      }
+      unitCtrl.text = d.varian.first.satuanDasar;
+      harga1Ctrl.text = hargaCtrls.first.text;
+    }
+
+    if (kilat && draftCtrl.text.isNotEmpty) terapkanDraft(draftCtrl.text);
     _satuanCtrlDialog = null;
     showModalBottomSheet(
       context: context,
@@ -7615,6 +7692,377 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx2, setSheet) {
+          // LS KILAT: kartu draft + hasil uraian di atas form lama.
+          // Tap nama/varian/satuan membuka input field di atas baris itu;
+          // editnya sinkron balik ke draft dan ke state form yang sama.
+          Widget editorKilat(DraftKilat d) {
+            void terapkanEdit() {
+              final dd = parseDraftKilat(draftCtrl.text);
+              if (editKilat == 'nama') {
+                dd.nama = eCtrls['nama']!.text.trim();
+              } else if (editKilat!.startsWith('v')) {
+                final gi = int.parse(editKilat!.substring(1));
+                if (gi < dd.varian.length) {
+                  final v = dd.varian[gi];
+                  v.nama = eCtrls['v-nama']!.text.trim();
+                  v.harga = double.tryParse(eCtrls['v-harga']!
+                          .text
+                          .replaceAll(RegExp(r'[^0-9]'), '')) ??
+                      0;
+                  v.satuanDasar = eCtrls['v-dasar']!.text.trim().isEmpty
+                      ? 'pcs'
+                      : eCtrls['v-dasar']!.text.trim();
+                }
+              } else if (editKilat!.startsWith('s')) {
+                final bagian = editKilat!.substring(1).split('-');
+                final gi = int.parse(bagian[0]);
+                final ui = int.parse(bagian[1]);
+                if (gi < dd.varian.length &&
+                    ui < dd.varian[gi].satuan.length) {
+                  final st = dd.varian[gi].satuan[ui];
+                  st.nama = eCtrls['s-nama']!.text.trim();
+                  st.isi = double.tryParse(
+                          eCtrls['s-isi']!.text.replaceAll(',', '.')) ??
+                      1;
+                  st.op = eCtrls['s-op']!.text == '÷' ? '÷' : 'x';
+                  st.unit = eCtrls['s-unit']!.text.trim();
+                  final manualTeks = eCtrls['s-nominal']!
+                      .text
+                      .replaceAll(RegExp(r'[^0-9]'), '');
+                  st.nominalManual =
+                      manualTeks.isEmpty ? null : double.parse(manualTeks);
+                }
+              }
+              draftCtrl.text = draftKilatKeTeks(dd);
+              terapkanDraft(draftCtrl.text);
+              editKilat = null;
+            }
+
+            final tombolTerapkan = SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.amber.shade700),
+                onPressed: () => setSheet(terapkanEdit),
+                child: const Text('Terapkan ke Draft'),
+              ),
+            );
+            Widget kotak(List<Widget> isi) => Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade50,
+                    border: Border.all(color: Colors.amber.shade300),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: isi),
+                );
+            if (editKilat == 'nama') {
+              return kotak([
+                const Text('Nama Barang',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                TextField(
+                    controller: eCtrls['nama'],
+                    decoration: dec('Nama barang'),
+                    onChanged: (_) => setSheet(() {})),
+                _chipSaranForm(
+                    _saranNamaBarang(eCtrls['nama']!.text)
+                        .map((b) => '${b['nama']}')
+                        .toList(),
+                    eCtrls['nama']!,
+                    setSheet),
+                tombolTerapkan,
+              ]);
+            }
+            if (editKilat != null && editKilat!.startsWith('v')) {
+              return kotak([
+                const Text('Varian',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                Row(children: [
+                  Expanded(
+                      child: TextField(
+                          controller: eCtrls['v-nama'],
+                          decoration: dec('Varian'),
+                          onChanged: (_) => setSheet(() {}))),
+                  const SizedBox(width: 6),
+                  Expanded(
+                      child: TextField(
+                          controller: eCtrls['v-harga'],
+                          keyboardType: TextInputType.number,
+                          decoration: dec('Harga varian'))),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                      width: 76,
+                      child: TextField(
+                          controller: eCtrls['v-dasar'],
+                          decoration: dec('Satuan dasar'),
+                          onChanged: (_) => setSheet(() {}))),
+                ]),
+                _chipSaranForm(_saranVarian(eCtrls['v-nama']!.text),
+                    eCtrls['v-nama']!, setSheet),
+                _chipSaranForm(_saranSatuan(eCtrls['v-dasar']!.text),
+                    eCtrls['v-dasar']!, setSheet),
+                tombolTerapkan,
+              ]);
+            }
+            // Editor satuan: nama + isi + ops x/÷ + unit + harga ops satuan.
+            return kotak([
+              const Text('Satuan — harga ops satuan',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                SizedBox(
+                    width: 110,
+                    child: TextField(
+                        controller: eCtrls['s-nama'],
+                        decoration: dec('Satuan'),
+                        onChanged: (_) => setSheet(() {}))),
+                SizedBox(
+                    width: 70,
+                    child: TextField(
+                        controller: eCtrls['s-isi'],
+                        keyboardType: TextInputType.number,
+                        decoration: dec('Isi'))),
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        shape: const CircleBorder()),
+                    onPressed: () => setSheet(() {
+                      eCtrls['s-op']!.text =
+                          eCtrls['s-op']!.text == 'x' ? '÷' : 'x';
+                    }),
+                    child: Text(eCtrls['s-op']!.text,
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                SizedBox(
+                    width: 90,
+                    child: TextField(
+                        controller: eCtrls['s-unit'],
+                        decoration: dec('Unit'),
+                        onChanged: (_) => setSheet(() {}))),
+                SizedBox(
+                    width: 150,
+                    child: TextField(
+                        controller: eCtrls['s-nominal'],
+                        keyboardType: TextInputType.number,
+                        decoration: dec('Harga ops satuan (kosong=otomatis)',
+                            prefix: 'Rp '))),
+              ]),
+              _chipSaranForm(_saranSatuan(eCtrls['s-nama']!.text),
+                  eCtrls['s-nama']!, setSheet),
+              _chipSaranForm(_saranSatuan(eCtrls['s-unit']!.text),
+                  eCtrls['s-unit']!, setSheet),
+              tombolTerapkan,
+            ]);
+          }
+
+          Widget seksiKilat() {
+            final d = parseDraftKilat(draftCtrl.text);
+            void tambahBaris(String baris) {
+              final lama = draftCtrl.text.trimRight();
+              draftCtrl.text = lama.isEmpty ? baris : '$lama\n$baris';
+              terapkanDraft(draftCtrl.text);
+            }
+
+            return Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.amber.shade400),
+                borderRadius: BorderRadius.circular(12),
+                color: const Color(0xFFFFF8E1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Draft Kilat ⚡',
+                      style: TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.bold)),
+                  const Text(
+                    'Baris 1 nama barang, @varian harga satuanDasar, '
+                    '+satuan xIsi unit (= nominal manual bila ada). '
+                    'Code dan Kategori diisi di sini, sama seperti form.',
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(
+                        child: TextField(
+                            controller: kodeCtrl, decoration: dec('Code *'))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: kategoriPilih,
+                        decoration: dec('Kategori'),
+                        items: listKategori
+                            .map((e) => DropdownMenuItem(
+                                value: e,
+                                child: Text(e,
+                                    style: const TextStyle(fontSize: 13))))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setSheet(() => kategoriPilih = v);
+                        },
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: draftCtrl,
+                    maxLines: 8,
+                    minLines: 4,
+                    style: const TextStyle(
+                        fontFamily: 'monospace', fontSize: 13),
+                    decoration: dec(
+                        'Kanal C7570\n@Putih 12166 btg\n+ikat x10 btg\n+dus x50 btg = 580000'),
+                    onChanged: (v) => setSheet(() => terapkanDraft(v)),
+                  ),
+                  Wrap(spacing: 6, children: [
+                    ActionChip(
+                      label: const Text('+ Varian'),
+                      onPressed: () =>
+                          setSheet(() => tambahBaris('@VarianBaru 10000 pcs')),
+                    ),
+                    ActionChip(
+                      label: const Text('+ Satuan'),
+                      onPressed: () => setSheet(() => tambahBaris(
+                          '+dus x24 ${d.varian.isEmpty ? 'pcs' : d.varian.last.satuanDasar}')),
+                    ),
+                    ActionChip(
+                      label: const Text('⧉ Salin varian terakhir'),
+                      onPressed: () => setSheet(() {
+                        if (d.varian.isEmpty) return;
+                        final v = d.varian.last;
+                        final salin = DraftVarianKilat(
+                          nama: v.nama.isEmpty ? 'VarianBaru' : '${v.nama}2',
+                          harga: v.harga,
+                          satuanDasar: v.satuanDasar,
+                          satuan: v.satuan
+                              .map((st) => DraftSatuanKilat(
+                                  nama: st.nama,
+                                  op: st.op,
+                                  isi: st.isi,
+                                  unit: st.unit,
+                                  nominalManual: st.nominalManual))
+                              .toList(),
+                        );
+                        final dd = parseDraftKilat(draftCtrl.text)
+                          ..varian.add(salin);
+                        draftCtrl.text = draftKilatKeTeks(dd);
+                        terapkanDraft(draftCtrl.text);
+                      }),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  if (editKilat == 'nama') editorKilat(d),
+                  InkWell(
+                    onTap: () => setSheet(() {
+                      editKilat = editKilat == 'nama' ? null : 'nama';
+                      eCtrl('nama', d.nama);
+                    }),
+                    child: Text(
+                      d.nama.isEmpty
+                          ? 'Nama barang (tap untuk isi) ✏️'
+                          : '${d.nama} ✏️',
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  for (var gi = 0; gi < d.varian.length; gi++) ...[
+                    if (editKilat == 'v$gi') editorKilat(d),
+                    InkWell(
+                      onTap: () => setSheet(() {
+                        editKilat = editKilat == 'v$gi' ? null : 'v$gi';
+                        eCtrl('v-nama', d.varian[gi].nama);
+                        eCtrl('v-harga', '${d.varian[gi].harga.round()}');
+                        eCtrl('v-dasar', d.varian[gi].satuanDasar);
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('${d.varian[gi].nama} ✏️',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.teal)),
+                              Text(
+                                  '${formatRupiah(d.varian[gi].harga.round())} / ${d.varian[gi].satuanDasar}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.green)),
+                            ]),
+                      ),
+                    ),
+                    for (var ui = 0;
+                        ui < d.varian[gi].satuan.length;
+                        ui++) ...[
+                      if (editKilat == 's$gi-$ui') editorKilat(d),
+                      InkWell(
+                        onTap: () => setSheet(() {
+                          editKilat =
+                              editKilat == 's$gi-$ui' ? null : 's$gi-$ui';
+                          final st = d.varian[gi].satuan[ui];
+                          eCtrl('s-nama', st.nama);
+                          eCtrl(
+                              's-isi',
+                              st.isi == st.isi.roundToDouble()
+                                  ? '${st.isi.round()}'
+                                  : '${st.isi}');
+                          eCtrl('s-op', st.op);
+                          eCtrl('s-unit', st.unit);
+                          eCtrl(
+                              's-nominal',
+                              st.nominalManual == null
+                                  ? ''
+                                  : '${st.nominalManual!.round()}');
+                        }),
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 14, top: 3),
+                          child: Row(
+                              mainAxisAlignment:
+                                  MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                    '↳ 1 ${d.varian[gi].satuan[ui].nama} = '
+                                    '${d.varian[gi].satuan[ui].isi.round()} '
+                                    '${d.varian[gi].satuan[ui].unit} • '
+                                    '${d.varian[gi].satuan[ui].nominalManual != null ? 'manual' : 'otomatis'} ✏️',
+                                    style: const TextStyle(fontSize: 12)),
+                                Text(
+                                    formatRupiah(double.tryParse(
+                                                satuanPerVarian[gi][ui + 1]
+                                                    .nominalCtrl
+                                                    .text) ??
+                                        0),
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold)),
+                              ]),
+                        ),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Di bawah ini form yang sama persis: hasil uraian draft '
+                    'sudah terisi di field-nya. Simpan memakai tombol '
+                    'Simpan Barang yang sama.',
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                ],
+              ),
+            );
+          }
+
           return Padding(
             padding: EdgeInsets.only(
                 bottom: MediaQuery.of(ctx).viewInsets.bottom,
@@ -7639,6 +8087,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  if (kilat) seksiKilat(),
                   Row(children: [
                     Expanded(
                         child: TextField(
@@ -8151,6 +8600,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     ).then((_) {
       _diFormTambahBarang = false;
       _satuanCtrlDialog = null;
+      draftCtrl.dispose();
+      for (final c in eCtrls.values) {
+        c.dispose();
+      }
     });
   }
 
@@ -8549,11 +9002,8 @@ class PoHomescreenSync {
       var jumlahPo = 0;
 
       // Urutan dari _poTersimpan dipertahankan (terbaru dulu).
-      // V18 FILTER WIDGET: batas dinaikkan 100 -> 1000 PO terbaru
-      // supaya search tanggal/range/customer dan omset widget tidak
-      // diam-diam kehilangan PO lama. Snapshot tetap dibatasi supaya
-      // SharedPreferences dan refresh widget tidak terlalu berat.
-      final daftar = poTersimpan.take(1000).toList();
+      // Batasi 100 PO terbaru supaya data tidak terlalu besar.
+      final daftar = poTersimpan.take(100).toList();
 
       // Kelompokkan: kastamer -> tanggal (per hari) -> PO.
       final perKastamer = <String, Map<String, List<Map<String, dynamic>>>>{};
