@@ -25,6 +25,7 @@ import '../nota/nota_hash.dart'; // SEGEL: acakGaram + segelUntuk
 import 'po_provider.dart';
 import 'keterangan_step.dart';
 import 'draft_kilat.dart'; // LS KILAT: parser draft @varian/+satuan
+import 'cps_lambang.dart'; // CPS LAMBANG: parser baris berpenanda simbol
 
 class SatuanItem {
   SatuanItem({
@@ -2940,10 +2941,18 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // Baris CPS -> item PO (bentuk sama dengan baris PO tersimpan).
   List<Map<String, dynamic>> _itemPoDariCps() {
     return _cpsBaris.map((r) {
-      final nama = '${r['nama']}';
+      // CPS LAMBANG: varian masuk nama PO dengan format lama
+      // NamaBarang=>varian, POT masuk chain seperti step POT biasa.
+      final namaDasar = '${r['nama']}';
+      final varian = '${r['varian'] ?? ''}'.trim();
+      final nama = varian.isEmpty ? namaDasar : '$namaDasar=>$varian';
       final qty = (r['qty'] as num?)?.toDouble() ?? 0;
       final harga = (r['harga'] as num?)?.toDouble() ?? 0;
-      final jumlah = qty * harga;
+      final pot = (r['pot'] as num?)?.toDouble() ?? 0;
+      final chain = <Map<String, dynamic>>[
+        if (pot != 0) {'ops': 'POT', 'angka': pot},
+      ];
+      final jumlah = _hitungChain(harga, qty, chain);
       return {
         'nama': nama,
         'harga': harga,
@@ -2953,7 +2962,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             '$nama : ${formatHasil(qty)} x ${formatRupiah(harga.round())} = ${formatRupiah(jumlah.round())}',
         'jumlah': jumlah,
         'tipeHarga': 'SATUAN',
-        'chain': <Map<String, dynamic>>[],
+        'chain': chain,
         'opPecah': 'x',
       };
     }).toList();
@@ -4205,9 +4214,45 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
 
   Widget _panelCps() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text(
-        '1 baris = 1 barang. Angka pertama = qty, angka kedua = harga (kalau tidak ada, harga = 0), kata terakhir = satuan (kilo, sak, ...).',
-        style: TextStyle(fontSize: 11, color: Colors.grey),
+      // CPS LAMBANG: panduan hanya chip simbol ini, tanpa keterangan lain.
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final chip in const [
+            ('#', 'nama'),
+            ('@', 'varian'),
+            ('/', 'satuan'),
+            ('=', 'harga'),
+            ('" / x', 'qty'),
+            ('!', 'kode'),
+            ('~', 'kategori'),
+            ('%', 'POT'),
+          ])
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8EEF7),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0xFFD3DEEE)),
+              ),
+              child: RichText(
+                text: TextSpan(
+                  style: const TextStyle(fontSize: 12, color: Colors.black87),
+                  children: [
+                    TextSpan(
+                      text: '${chip.$1} ',
+                      style: const TextStyle(
+                        color: Color(0xFF2D7DFF),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    TextSpan(text: chip.$2),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
       const SizedBox(height: 6),
       TextField(
@@ -4274,7 +4319,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       // walau daftar di bawah harus di-scroll.
       if (_cpsBaris.isNotEmpty)
         Text('${_cpsBaris.length} baris siap • total '
-            '${formatRupiah(_cpsBaris.fold<double>(0, (a, r) => a + ((r['qty'] as num?)?.toDouble() ?? 0) * ((r['harga'] as num?)?.toDouble() ?? 0)).round())}',
+            '${formatRupiah(_cpsBaris.fold<double>(0, (a, r) => a + ((r['qty'] as num?)?.toDouble() ?? 0) * ((r['harga'] as num?)?.toDouble() ?? 0) * (1 - (((r['pot'] as num?)?.toDouble() ?? 0).clamp(0, 100) / 100))).round())}',
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       if (_cpsBaris.isNotEmpty)
         Expanded(
@@ -4282,9 +4327,21 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             itemCount: _cpsBaris.length,
             itemBuilder: (_, i) {
               final r = _cpsBaris[i];
+              final potCps = (r['pot'] as num?)?.toDouble() ?? 0;
               final jumlah = ((r['qty'] as num?)?.toDouble() ?? 0) *
-                  ((r['harga'] as num?)?.toDouble() ?? 0);
+                  ((r['harga'] as num?)?.toDouble() ?? 0) *
+                  (1 - (potCps.clamp(0, 100) / 100));
               final namaCps = '${r['nama']}';
+              final varianCps = '${r['varian'] ?? ''}'.trim();
+              final namaTampilCps =
+                  varianCps.isEmpty ? namaCps : '$namaCps=>$varianCps';
+              final infoCps = [
+                if ('${r['kode'] ?? ''}'.trim().isNotEmpty)
+                  '${r['kode']}',
+                if ('${r['kategori'] ?? ''}'.trim().isNotEmpty)
+                  '${r['kategori']}',
+                if (potCps != 0) 'POT ${formatHasil(potCps)}%',
+              ].join(' • ');
               final saranCps = _barangDariNama(namaCps) == null
                   ? _saranNamaBarang(namaCps)
                   : <Map<String, dynamic>>[];
@@ -4304,13 +4361,19 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(namaCps,
+                            Text(namaTampilCps,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold)),
                             Text(
                               'Qty ${r['qty']} x ${formatRupiah(((r['harga'] as num?)?.toDouble() ?? 0).round())} ${r['satuan'] ?? ''} = ${formatRupiah(jumlah.round())}',
                               style: const TextStyle(fontSize: 12),
                             ),
+                            if (infoCps.isNotEmpty)
+                              Text(
+                                infoCps,
+                                style: const TextStyle(
+                                    fontSize: 11, color: Colors.grey),
+                              ),
                           ],
                         ),
                       ),
@@ -5883,19 +5946,38 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   }
 
   Map<String, dynamic> _parseSatuCPS(String mentah) {
+    // CPS LAMBANG: baris berpenanda simbol diurai parser Lambang,
+    // baris tanpa penanda tetap format lama di bawah.
+    final lambang = parseCpsLambang(mentah);
+    var nama = '';
+    var varian = '';
+    var kode = '';
+    var kategori = '';
+    var satuan = '';
+    double qty = 1;
+    double harga = 0;
+    double pot = 0;
+    if (lambang != null) {
+      nama = lambang.nama.isEmpty ? 'Barang' : lambang.nama;
+      varian = lambang.varian;
+      kode = lambang.kode;
+      kategori = lambang.kategori;
+      satuan = lambang.satuan;
+      qty = lambang.qty;
+      harga = lambang.harga;
+      pot = lambang.pot;
+    } else {
     final teks =
         mentah.replaceAll('`', '').replaceAll(RegExp(r'[Rr][Pp]'), '');
     final nums = RegExp(r'[0-9]+(?:[.,][0-9]+)?')
         .allMatches(teks)
         .map((m) => double.tryParse(m.group(0)!.replaceAll(',', '.')) ?? 0)
         .toList();
-    var nama = teks.replaceAll(RegExp(r'[0-9]+(?:[.,][0-9]+)?'), ' ');
+    nama = teks.replaceAll(RegExp(r'[0-9]+(?:[.,][0-9]+)?'), ' ');
     nama = nama.replaceAll(RegExp(r'[xX]'), ' ');
     nama = nama.replaceAll(RegExp(r'[^A-Za-z0-9 ]'), ' ');
     nama = nama.replaceAll(RegExp(r' +'), ' ').trim();
     if (nama.isEmpty) nama = 'Barang';
-    double qty = 1;
-    double harga = 0;
     if (nums.length >= 2) {
       qty = nums[0];
       harga = nums[1];
@@ -5910,7 +5992,6 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // "bendrat 10" -> nama "bendrat", satuan "" (kosong, bisa diisi).
     // "semen 2 sak 50000" -> nama "semen", qty 2, harga 50000, satuan "sak".
     // Kata yang bukan satuan (misal "cat tembok") tetap jadi nama.
-    var satuan = '';
     final kataNama = nama.split(' ').where((w) => w.isNotEmpty).toList();
     if (kataNama.length > 1) {
       final terakhir = kataNama.last.toLowerCase();
@@ -5925,12 +6006,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         nama = kataNama.join(' ');
       }
     }
+    }
     final kunci = nama.toLowerCase();
     Map<String, dynamic>? barangAlias;
     if (_aliasCopas.containsKey(kunci)) {
-      final kode = _aliasCopas[kunci]!;
+      final kodeAlias = _aliasCopas[kunci]!;
       for (final b in daftarBarang) {
-        if ('${b['kode']}'.toLowerCase() == kode.toLowerCase()) {
+        if ('${b['kode']}'.toLowerCase() == kodeAlias.toLowerCase()) {
           barangAlias = b;
           break;
         }
@@ -5954,9 +6036,13 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     // lagi dipakai untuk mengisi harga.
     return {
       'nama': nama,
+      'varian': varian,
       'qty': qty,
       'harga': harga,
       'satuan': satuan,
+      'kode': kode,
+      'kategori': kategori,
+      'pot': pot,
       'dariCps': true,
     };
   }

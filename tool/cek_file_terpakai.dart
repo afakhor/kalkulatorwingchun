@@ -57,6 +57,7 @@ const _libInti = [
   'lib/features/po/po_provider.dart', // State PO
   'lib/features/po/parse_cepat.dart', // Parse CPS
   'lib/features/po/draft_kilat.dart', // LS Kilat: parser draft @varian/+satuan
+  'lib/features/po/cps_lambang.dart', // CPS Lambang: parser baris berpenanda simbol
   'lib/features/po/input_po_page.dart', // Halaman input PO
   'lib/features/po/detail_po_page.dart', // Halaman detail PO
   'lib/features/customer/customer_provider.dart', // Data pelanggan + WA
