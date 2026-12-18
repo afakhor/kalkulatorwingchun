@@ -154,6 +154,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   final PoDatabase _db = PoDatabase();
   Map<String, String> _aliasCopas = {};
   Timer? _timerSimpanDB;
+  Timer? _timerSimpanPelanggan;
   // FIX RESTORE (2026-12-18): auto-save tidak boleh jalan sebelum data
   // DB selesai dimuat pertama kali, dan tidak boleh menyela backup/
   // restore. Auto-save menulis ulang tabel barang dari daftar di memori
@@ -194,6 +195,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timerSimpanDB?.cancel();
+    _timerSimpanPelanggan?.cancel();
     _nomorWAC.dispose();
     _pelangganC.dispose();
     _alamatC.dispose();
@@ -659,10 +661,83 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // aktif). Dipanggil HANYA dari _terapkanPelangganPilihan, bukan dari
   // listener ketik, supaya ketik manual tidak menimpa PO lain.
   void _sinkronPelangganKePOAktif() {
-    // PO aktif = PO yang sedang terbuka / terpilih di state ini.
-    // Nama / WA / alamat PO diambil dari 3 controller saat _simpanPO,
-    // jadi di sini cukup pastikan controller sudah terisi (lihat
-    // _terapkanPelangganPilihan). Tidak ada logika simpan yang diubah.
+    // FIX CPS PO (2026-12-18 poin 3): nama/WA yang diisi SESUDAH PO
+    // tersimpan (misal PO dari CPS lahir Tanpa Nama) harus auto-save
+    // ke PO aktif itu, bukan cuma tinggal di field lalu hilang saat
+    // PO dimuat ulang. Debounce 500 ms supaya tidak menulis DB tiap
+    // ketikan; nilai dibaca ulang saat timer jalan.
+    _timerSimpanPelanggan?.cancel();
+    _timerSimpanPelanggan = Timer(const Duration(milliseconds: 500), () {
+      _simpanPelangganKePOAktif();
+    });
+  }
+
+  // Tulis nama/WA field ke PO revisi yang sedang aktif (arsip + DB +
+  // daftar pelanggan + widget), segel dihitung ulang. Snapshot nilai
+  // diambil di awal supaya aman dipanggil sebelum field dibersihkan /
+  // PO diganti. PO baru yang belum tersimpan (bukan revisi) dilewati:
+  // namanya dibaca _simpanPO saat = / save, seperti semula.
+  Future<void> _simpanPelangganKePOAktif() async {
+    if (!_poRevisi || _backupRestoreBerjalan) return;
+    final idx = _idxPoRevisi();
+    if (idx < 0) return;
+    final po = _poTersimpan[idx];
+    final pelanggan = _pelangganC.text.trim().isEmpty
+        ? 'Tanpa Nama'
+        : _pelangganC.text.trim();
+    final nomorWA = _nomorWAC.text.trim();
+    final alamat = _alamatC.text.trim();
+    if ('${po['pelanggan'] ?? ''}' == pelanggan &&
+        '${po['nomorWA'] ?? ''}' == nomorWA) {
+      return;
+    }
+    final items = (po['items'] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final total = (po['total'] as num?)?.toDouble() ??
+        items.fold<double>(
+            0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
+    final segelBaru = _poOrderDariMap(<String, dynamic>{
+      ...po,
+      'pelanggan': pelanggan,
+      'nomorWA': nomorWA,
+      'items': items,
+      'total': total,
+    }).segel;
+    final dbId = po['dbId'] as int?;
+    if (dbId == null) return;
+    try {
+      await _db.updatePo(
+        id: dbId,
+        tanggal: '${po['tanggal'] ?? ''}',
+        pelanggan: pelanggan,
+        nomorWA: nomorWA,
+        dicek: po['dicek'] == true,
+        total: total,
+        items: _itemsDbDariPoItems(items),
+        kodeAcak: '${po['kodeAcak'] ?? ''}',
+        segel: segelBaru,
+      );
+    } catch (_) {
+      return;
+    }
+    po['pelanggan'] = pelanggan;
+    po['nomorWA'] = nomorWA;
+    po['segel'] = segelBaru;
+    if (pelanggan != 'Tanpa Nama') {
+      try {
+        await ref.read(customerProvider.notifier).tambah(Customer(
+              id: nomorWA.isNotEmpty ? nomorWA : pelanggan,
+              namaOrang: pelanggan,
+              nomorWA: nomorWA,
+              alamat: alamat,
+            ));
+      } catch (_) {}
+    }
+    try {
+      await PoHomescreenSync.simpan(_poTersimpan);
+    } catch (_) {}
+    if (mounted) setState(() {});
   }
 
   void _sinkronPelangganDari(String dari) {
@@ -670,9 +745,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     final qNama = _pelangganC.text.trim().toLowerCase();
     final qWa = _nomorWAC.text.trim();
     final qAlamat = _alamatC.text.trim().toLowerCase();
-    if (dari == 'nama' && qNama.isEmpty) return;
-    if (dari == 'wa' && qWa.isEmpty) return;
-    if (dari == 'alamat' && qAlamat.isEmpty) return;
+    if ((dari == 'nama' && qNama.isEmpty) ||
+        (dari == 'wa' && qWa.isEmpty) ||
+        (dari == 'alamat' && qAlamat.isEmpty)) {
+      // Field dikosongkan manual juga auto-save (jadi Tanpa Nama),
+      // kecuali saat PO diganti/dibersihkan sistem — di situ status
+      // revisi sudah mati atau nilai arsip sama, jadi tidak menulis.
+      _sinkronPelangganKePOAktif();
+      return;
+    }
     List<Customer> daftar = [];
     try {
       daftar = ref.read(customerProvider);
@@ -720,7 +801,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         }
       }
     }
-    if (cocok == null) return;
+    if (cocok == null) {
+      _sinkronPelangganKePOAktif();
+      return;
+    }
     _sinkronPelangganGuard = true;
     try {
       if (dari != 'nama' &&
@@ -741,6 +825,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     } finally {
       _sinkronPelangganGuard = false;
     }
+    _sinkronPelangganKePOAktif();
   }
 
   void _geserStateBarisSetelahHapus(String tag, int deletedIndex) {
@@ -2576,6 +2661,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // langsung menimpa PO yang terbuka dan edit itu hilang diam-diam.
   void _simpanEditRevisiKeArsipInMemory() {
     if (!_poRevisi) return;
+    // FIX CPS PO poin 3: nama/WA yang baru diketik jangan menunggu
+    // debounce kalau pengguna langsung pindah PO / klik LS — simpan
+    // sekarang (snapshot diambil sebelum field ditimpa).
+    _timerSimpanPelanggan?.cancel();
+    _simpanPelangganKePOAktif();
     if (_poTerbukaIndex < 0 ||
         _poTerbukaIndex >= _poTersimpan.length) {
       return;
@@ -3072,12 +3162,17 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   Future<bool> _buatPoBaruDariItems(
       List<Map<String, dynamic>> items) async {
     if (items.isEmpty) return false;
-    // Nomor ini sudah ada di arsip -> anggap edit, jangan duplikat.
-    final idxAda =
-        _poTersimpan.indexWhere((pp) => pp['nomorInt'] == _poNomor);
-    if (idxAda >= 0) return _tambahItemsKePo(idxAda, items);
-    final nomorInt = _poNomor;
-    final nomor = _nomorPO();
+    // FIX CPS PO (2026-12-18 poin 2): Buat PO SELALU nomor baru.
+    // Dulu kalau nomor aktif sudah ada di arsip, baris diam-diam
+    // ditambahkan ke PO lama itu. Menambah ke PO lama hanya lewat
+    // Edit PO yang dipilih pengguna sendiri.
+    var maxNomor = 0;
+    for (final pp in _poTersimpan) {
+      final n = (pp['nomorInt'] as num?)?.toInt() ?? 0;
+      if (n > maxNomor) maxNomor = n;
+    }
+    final nomorInt = _poNomor > maxNomor ? _poNomor : maxNomor + 1;
+    final nomor = 'B.W - ${nomorInt.toString().padLeft(6, '0')}B.I';
     final tanggal = DateTime.now().toIso8601String();
     final pelanggan = _pelangganC.text.trim().isEmpty
         ? 'Tanpa Nama'
@@ -3120,32 +3215,29 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       }
       return false;
     }
+    final poBaru = <String, dynamic>{
+      'nomorInt': nomorInt,
+      'nomor': nomor,
+      'tanggal': tanggal,
+      'pelanggan': pelanggan,
+      'items': items.map((e) => Map<String, dynamic>.from(e)).toList(),
+      'total': total,
+      'dicek': false,
+      'nomorWA': nomorWA,
+      'dbId': dbId,
+      // SEGEL: segel ikut ke arsip in-memory.
+      'kodeAcak': garamBaru,
+      'segel': segelBaru,
+    };
     setState(() {
-      _poTersimpan.add({
-        'nomorInt': nomorInt,
-        'nomor': nomor,
-        'tanggal': tanggal,
-        'pelanggan': pelanggan,
-        'items':
-            items.map((e) => Map<String, dynamic>.from(e)).toList(),
-        'total': total,
-        'dicek': false,
-        'nomorWA': nomorWA,
-        'dbId': dbId,
-        // SEGEL: segel ikut ke arsip in-memory.
-        'kodeAcak': garamBaru,
-        'segel': segelBaru,
-      });
-      _poNomor = nomorInt + 1;
-      _poTerbukaIndex = _poTersimpan.length - 1;
-      _poRevisi = false;
-      // SEGEL: PO ini yang terbuka sekarang, jadi garam + tanggal aktif
-      // harus miliknya (supaya Preview sesudahnya menghitung segel sama).
-      _garamAktif = garamBaru;
-      _tanggalAktif = DateTime.tryParse(tanggal);
-      poTerbuka = true;
-      _tombolKuningAktif = '';
+      _poTersimpan.add(poBaru);
     });
+    // FIX CPS PO (2026-12-18 poin 1): buka PO baru ini sebagai PO
+    // aktif sesungguhnya (baris, chain, nomor, pelanggan, garam,
+    // tanggal dimuat; status revisi). Dulu hanya index yang digeser
+    // dan nomor dinaikkan, jadi layar masih baris lama/kosong dan
+    // nama customer yang diisi sesudahnya tidak menempel ke PO ini.
+    _muatPO(poBaru);
     try {
       await PoHomescreenSync.simpan(_poTersimpan);
     } catch (_) {}
@@ -3218,17 +3310,11 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       po['items'] = lama;
       po['total'] = total;
       po['segel'] = segelBaru;
-      // SEGEL: PO ini yang terbuka sekarang, jadi garam + tanggal aktif
-      // harus miliknya (supaya Preview sesudahnya menghitung segel sama).
-      _garamAktif = '${po['kodeAcak'] ?? ''}';
-      _tanggalAktif = po['tanggal'] == null
-          ? null
-          : DateTime.tryParse('${po['tanggal']}');
-      _poTerbukaIndex = idx;
-      _poRevisi = true;
-      poTerbuka = true;
-      _tombolKuningAktif = '';
     });
+    // FIX CPS PO poin 1: muat PO tujuan sebagai PO aktif (baris hasil
+    // gabungan, nomor, pelanggan) — bukan cuma geser index, supaya
+    // layar/auto-save tidak menimpa isi PO ini dengan baris lama.
+    _muatPO(po);
     try {
       await PoHomescreenSync.simpan(_poTersimpan);
     } catch (_) {}
