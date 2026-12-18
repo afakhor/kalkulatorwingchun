@@ -154,6 +154,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   final PoDatabase _db = PoDatabase();
   Map<String, String> _aliasCopas = {};
   Timer? _timerSimpanDB;
+  // FIX RESTORE (2026-12-18): auto-save tidak boleh jalan sebelum data
+  // DB selesai dimuat pertama kali, dan tidak boleh menyela backup/
+  // restore. Auto-save menulis ulang tabel barang dari daftar di memori
+  // (hapus semua + tulis ulang); kalau ia jalan di tengah restore,
+  // hasil restore tertimpa daftar lama (kasus: backup 5 barang,
+  // sesudah restore LS hanya 1 barang).
+  bool _dbSiap = false;
+  bool _backupRestoreBerjalan = false;
 
   @override
   void initState() {
@@ -247,6 +255,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   }
 
   void _jadwalSimpanDB() {
+    if (!_dbSiap || _backupRestoreBerjalan) return;
     _timerSimpanDB?.cancel();
     _timerSimpanDB = Timer(const Duration(milliseconds: 500), () {
       if (mounted) {
@@ -256,6 +265,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   }
 
     Future<void> _simpanSemuaKeDB() async {
+    if (!_dbSiap || _backupRestoreBerjalan) return;
     try {
       await _db.simpanBarang(daftarBarang);
       await _db.simpanStepDraf(steps);
@@ -297,6 +307,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       final poDraf = await _db.muatPoDraf();
       final alias = await _db.muatAliasCopas();
       if (!mounted) return;
+      _dbSiap = true;
       setState(() {
         daftarBarang
           ..clear()
@@ -6938,6 +6949,9 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   // Restore: pilih file .bskr -> konfirmasi -> ganti semua data -> muat ulang.
   // _muatDariDB() di akhir sudah me-refresh UI + widget homescreen.
   Future<void> _backupBskr() async {
+    if (_backupRestoreBerjalan) return;
+    _backupRestoreBerjalan = true;
+    _timerSimpanDB?.cancel();
     try {
       final ringkasan = await BackupBskr.eksporDanBagikan(_db);
       if (!mounted) return;
@@ -6949,10 +6963,15 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Backup gagal: $e')),
       );
+    } finally {
+      _backupRestoreBerjalan = false;
     }
   }
 
   Future<void> _restoreBskr() async {
+    if (_backupRestoreBerjalan) return;
+    _backupRestoreBerjalan = true;
+    _timerSimpanDB?.cancel();
     try {
       final data = await BackupBskr.pilihFileBskr();
       if (data == null || !mounted) return;
@@ -6992,6 +7011,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Restore gagal: $e')),
       );
+    } finally {
+      // Auto-save hidup lagi hanya sesudah restore + muat ulang selesai,
+      // jadi daftar di memori sudah sama dengan isi backup.
+      _backupRestoreBerjalan = false;
     }
   }
 

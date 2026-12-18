@@ -727,23 +727,28 @@ class PoDatabase {
 
   Future<void> simpanBarang(List<Map<String, dynamic>> items) async {
     final db = await _database;
-    await db.delete('barang');
-    for (final it in items) {
-      await db.insert('barang', {
-        'kode': "${it["kode"] ?? ''}",
-        'nama': "${it["nama"] ?? ''}",
-        'kategori': "${it["kategori"] ?? ''}",
-        'harga1': "${it["harga1"] ?? ''}",
-        'satuan': "${it["satuan"] ?? 'sak'}",
-        'varian': "${it["varian"] ?? ''}",
-        'satuan_list': jsonEncode(it["satuanList"] ?? []),
-        // FIX RESTART (v9): simpan harga per varian + satuan per varian.
-        // Tanpa 2 baris ini, form (memori) benar tapi DB hanya simpan harga1,
-        // sehingga setelah restart Varian 2 dibaca harga '' -> 0.
-        'harga_list': jsonEncode(it["hargaList"] ?? []),
-        'satuan_per_varian': jsonEncode(it["satuanPerVarian"] ?? []),
-      });
-    }
+    // FIX RESTORE (2026-12-18): hapus + tulis ulang dalam SATU transaksi,
+    // supaya tidak bisa disela penulisan lain di tengah jalan (auto-save
+    // vs restore) yang membuat tabel barang tertinggal sebagian.
+    await db.transaction((txn) async {
+      await txn.delete('barang');
+      for (final it in items) {
+        await txn.insert('barang', {
+          'kode': "${it["kode"] ?? ''}",
+          'nama': "${it["nama"] ?? ''}",
+          'kategori': "${it["kategori"] ?? ''}",
+          'harga1': "${it["harga1"] ?? ''}",
+          'satuan': "${it["satuan"] ?? 'sak'}",
+          'varian': "${it["varian"] ?? ''}",
+          'satuan_list': jsonEncode(it["satuanList"] ?? []),
+          // FIX RESTART (v9): simpan harga per varian + satuan per varian.
+          // Tanpa 2 baris ini, form (memori) benar tapi DB hanya simpan harga1,
+          // sehingga setelah restart Varian 2 dibaca harga '' -> 0.
+          'harga_list': jsonEncode(it["hargaList"] ?? []),
+          'satuan_per_varian': jsonEncode(it["satuanPerVarian"] ?? []),
+        });
+      }
+    });
   }
 
   // ===== DRAF STEP CEK (step yang sedang dikerjakan — anti-hilang) =====
