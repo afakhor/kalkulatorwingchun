@@ -216,8 +216,16 @@ class BackupBskr {
     await db.simpanStepDraf(
         stepBaru.map((e) => Map<String, dynamic>.from(e as Map)).toList());
     final poDrafBaru = (data['poDraf'] as List?) ?? [];
-    await db.simpanPoDraf(
-        poDrafBaru.map((e) => Map<String, dynamic>.from(e as Map)).toList());
+    final poDrafList =
+        poDrafBaru.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    await db.simpanPoDraf(poDrafList,
+        pelanggan: poDrafList.isEmpty
+            ? ''
+            : '${poDrafList.first['pelanggan'] ?? ''}',
+        nomorWA:
+            poDrafList.isEmpty ? '' : '${poDrafList.first['nomorWA'] ?? ''}',
+        alamat:
+            poDrafList.isEmpty ? '' : '${poDrafList.first['alamat'] ?? ''}');
 
     // 6. Log step (riwayat): hapus semua, tulis ulang dari backup.
     await db.hapusSemuaLogStep();

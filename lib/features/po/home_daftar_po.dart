@@ -297,7 +297,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
           'dbIdRevisi': _dbIdRevisiAktif(),
         });
       }
-      await _db.simpanPoDraf(poDraf);
+      await _db.simpanPoDraf(poDraf,
+          pelanggan: _namaPelangganBersih(_pelangganC.text),
+          nomorWA: _nomorWAC.text.trim(),
+          alamat: _alamatC.text.trim());
     } catch (_) {}
   }
 
@@ -342,7 +345,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
             'nomorInt': nomorInt,
             'nomor': nomorStr,
             'tanggal': p['tanggal'] ?? DateTime.now().toIso8601String(),
-            'pelanggan': p['pelanggan'] ?? '',
+            'pelanggan': _namaPelangganBersih(p['pelanggan']),
             'items': (p['items'] as List)
                 .map((e) => {
                       'nama': e['namaBarang'] ?? '',
@@ -370,8 +373,21 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         if (maxNomor >= _poNomor) {
           _poNomor = maxNomor + 1;
         }
+        // Baris meta draf (nama kosong qty/harga 0) hanya membawa
+        // customer draf, bukan barang.
+        final poDrafBarang = poDraf
+            .where((e) =>
+                '${e['nama'] ?? ''}'.trim().isNotEmpty ||
+                ((e['qty'] as num?)?.toDouble() ?? 0) != 0 ||
+                ((e['harga'] as num?)?.toDouble() ?? 0) != 0)
+            .toList();
         if (poDraf.isNotEmpty) {
-          _tulisUlangPO(poDraf
+          _pelangganC.text = _namaPelangganBersih(poDraf.first['pelanggan']);
+          _nomorWAC.text = '${poDraf.first['nomorWA'] ?? ''}';
+          _alamatC.text = '${poDraf.first['alamat'] ?? ''}';
+        }
+        if (poDrafBarang.isNotEmpty) {
+          _tulisUlangPO(poDrafBarang
               .map((e) => {
                     'nama': e['nama'],
                     'qty': e['qty'],
@@ -385,8 +401,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
                   })
               .toList());
           _disposeMapCtrls(_poCtrls);
-          for (var i = 0; i < poDraf.length; i++) {
-            final e = poDraf[i];
+          for (var i = 0; i < poDrafBarang.length; i++) {
+            final e = poDrafBarang[i];
             _poCtrls['$i-nama'] = TextEditingController(text: '${e['nama'] ?? ''}');
             _poCtrls['$i-harga'] =
                 TextEditingController(text: '${(e['harga'] as num?)?.toInt() ?? 0}');
@@ -399,10 +415,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       // FIX REVIEW V26 (1.2 + 1.8): pulihkan chain draf ke _poChain dan
       // pulihkan tautan revisi (draf revisi tidak lagi jadi PO baru
       // duplikat sesudah restart).
-      if (poDraf.isNotEmpty) {
+      if (poDrafBarang.isNotEmpty) {
         _pulihkanChainPO(
-            poDraf.map((e) => {'chain': e['chain'] ?? []}).toList());
-        final dbIdDraf = poDraf[0]['dbIdRevisi'] as int?;
+            poDrafBarang.map((e) => {'chain': e['chain'] ?? []}).toList());
+        final dbIdDraf = poDrafBarang[0]['dbIdRevisi'] as int?;
         if (dbIdDraf != null) {
           final idxDraf =
               _poTersimpan.indexWhere((pp) => pp['dbId'] == dbIdDraf);
@@ -550,6 +566,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   bool _tambahKePoRevisi = false;
   int _tambahKePoIndex = -1;
   bool _poDicek = false;
+  // FIX KASTAMER (2026-12-19): 'Tanpa Nama' BUKAN data. Kosong tetap
+  // kosong di DB/arsip; 'Tanpa Nama' hanya label tampilan. PO lama
+  // yang terlanjur tersimpan 'Tanpa Nama' dibaca sebagai kosong.
+  static String _namaPelangganBersih(Object? v) {
+    final t = '${v ?? ''}'.trim();
+    return t == 'Tanpa Nama' ? '' : t;
+  }
+
   final TextEditingController _pelangganC = TextEditingController();
   final TextEditingController _nomorWAC = TextEditingController();
   // FIX CPS (chat ini, lingkaran biru): field [alamat] — ikut pola
@@ -670,6 +694,8 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     _timerSimpanPelanggan = Timer(const Duration(milliseconds: 500), () {
       _simpanPelangganKePOAktif();
     });
+    // Nama/WA/alamat juga ikut auto-save draf (PO baru belum tersimpan).
+    _jadwalSimpanDB();
   }
 
   // Tulis nama/WA field ke PO revisi yang sedang aktif (arsip + DB +
@@ -682,12 +708,10 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     final idx = _idxPoRevisi();
     if (idx < 0) return;
     final po = _poTersimpan[idx];
-    final pelanggan = _pelangganC.text.trim().isEmpty
-        ? 'Tanpa Nama'
-        : _pelangganC.text.trim();
+    final pelanggan = _namaPelangganBersih(_pelangganC.text);
     final nomorWA = _nomorWAC.text.trim();
     final alamat = _alamatC.text.trim();
-    if ('${po['pelanggan'] ?? ''}' == pelanggan &&
+    if (_namaPelangganBersih(po['pelanggan']) == pelanggan &&
         '${po['nomorWA'] ?? ''}' == nomorWA) {
       return;
     }
@@ -724,7 +748,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     po['pelanggan'] = pelanggan;
     po['nomorWA'] = nomorWA;
     po['segel'] = segelBaru;
-    if (pelanggan != 'Tanpa Nama') {
+    if (pelanggan.isNotEmpty) {
       try {
         await ref.read(customerProvider.notifier).tambah(Customer(
               id: nomorWA.isNotEmpty ? nomorWA : pelanggan,
@@ -963,7 +987,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   PoOrder _bangunOrderKartu(Map<String, dynamic> pp) {
     final rawTanggal = '${pp['tanggal'] ?? ''}';
     final tanggalParsed = DateTime.tryParse(rawTanggal) ?? DateTime.now();
-    final namaPelanggan = '${pp['pelanggan'] ?? ''}'.trim();
+    final namaPelanggan = _namaPelangganBersih(pp['pelanggan']);
     final nomorWA = '${pp['nomorWA'] ?? ''}'.trim();
     final itemsMentah = (pp['items'] as List?) ?? const [];
     final items = <PoItem>[];
@@ -1024,7 +1048,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
   PoOrder _poOrderDariMap(Map<String, dynamic> pp) {
     final tanggal =
         DateTime.tryParse('${pp['tanggal'] ?? ''}') ?? DateTime.now();
-    final namaPelanggan = '${pp['pelanggan'] ?? ''}'.trim();
+    final namaPelanggan = _namaPelangganBersih(pp['pelanggan']);
     final nomorWA = '${pp['nomorWA'] ?? ''}'.trim();
     final items = <PoItem>[];
     for (final raw in (pp['items'] as List?) ?? const []) {
@@ -2725,7 +2749,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     setState(() {
       _poTerbukaIndex = idx;
       _poNomor = (po['nomorInt'] as int?) ?? _poNomor;
-      _pelangganC.text = '${po['pelanggan'] ?? ''}';
+      _pelangganC.text = _namaPelangganBersih(po['pelanggan']);
       _nomorWAC.text = '${po['nomorWA'] ?? ''}';
       // SEGEL: pulihkan garam + tanggal PO ini, supaya _poOrderAktif
       // menghitung segel yang sama dengan yang tersimpan.
@@ -2800,8 +2824,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         _poTerbukaIndex = idxAda;
       }
     }
-    final pelanggan =
-        _pelangganC.text.trim().isEmpty ? 'Tanpa Nama' : _pelangganC.text.trim();
+    final pelanggan = _namaPelangganBersih(_pelangganC.text);
     final nomorWA = _nomorWAC.text.trim();
     final total = data.fold<double>(
         0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
@@ -2894,7 +2917,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       );
       return false;
     }
-    if (pelanggan != 'Tanpa Nama') {
+    if (pelanggan.isNotEmpty) {
       try {
         await ref.read(customerProvider.notifier).tambah(
               Customer(
@@ -2966,11 +2989,21 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     });
     await PoHomescreenSync.simpan(_poTersimpan);
     messenger.showSnackBar(
-        SnackBar(content: Text('PO $nomorSimpan tersimpan untuk $pelanggan.')));
+        SnackBar(content: Text('PO $nomorSimpan tersimpan untuk ${pelanggan.isEmpty ? 'Tanpa Nama' : pelanggan}.')));
     return true;
   }
 
   void _muatPO(Map<String, dynamic> p) {
+    // FIX KASTAMER: semua pintu wajib simpan dulu. Tap edit arsip /
+    // widget tidak boleh menimpa nama yang baru diketik di PO asal.
+    // PO tujuan sama dengan PO aktif (Edit PO CPS) tidak di-flush,
+    // supaya baris hasil gabungan tidak tertimpa baris layar lama.
+    final idxAktif = _poRevisi ? _idxPoRevisi() : -1;
+    final dbIdAktif =
+        idxAktif >= 0 ? _poTersimpan[idxAktif]['dbId'] : null;
+    if (_poRevisi && dbIdAktif != p['dbId']) {
+      _simpanEditRevisiKeArsipInMemory();
+    }
     final items = (p['items'] as List)
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
@@ -2997,7 +3030,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         _tipeHargaPO[i] = '${m['tipeHarga'] ?? 'SATUAN'}';
       }
       _poNomor = (p['nomorInt'] as int?) ?? _poNomor;
-      _pelangganC.text = '${p['pelanggan'] ?? ''}';
+      _pelangganC.text = _namaPelangganBersih(p['pelanggan']);
       _nomorWAC.text = '${p['nomorWA'] ?? ''}';
       // SEGEL: pulihkan garam + tanggal PO ini (sama seperti _poKeIndex).
       _garamAktif = '${p['kodeAcak'] ?? ''}';
@@ -3174,9 +3207,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     final nomorInt = _poNomor > maxNomor ? _poNomor : maxNomor + 1;
     final nomor = 'B.W - ${nomorInt.toString().padLeft(6, '0')}B.I';
     final tanggal = DateTime.now().toIso8601String();
-    final pelanggan = _pelangganC.text.trim().isEmpty
-        ? 'Tanpa Nama'
-        : _pelangganC.text.trim();
+    final pelanggan = _namaPelangganBersih(_pelangganC.text);
     final nomorWA = _nomorWAC.text.trim();
     final total = items.fold<double>(
         0, (a, m) => a + ((m['jumlah'] as num?)?.toDouble() ?? 0));
@@ -3241,7 +3272,7 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
     try {
       await PoHomescreenSync.simpan(_poTersimpan);
     } catch (_) {}
-    if (pelanggan != 'Tanpa Nama') {
+    if (pelanggan.isNotEmpty) {
       try {
         await ref.read(customerProvider.notifier).tambah(Customer(
               id: '',
