@@ -313,6 +313,14 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
       final alias = await _db.muatAliasCopas();
       if (!mounted) return;
       _dbSiap = true;
+      // Baris meta draf (nama kosong qty/harga 0) hanya membawa
+      // customer draf, bukan barang.
+      final poDrafBarang = poDraf
+          .where((e) =>
+              '${e['nama'] ?? ''}'.trim().isNotEmpty ||
+              ((e['qty'] as num?)?.toDouble() ?? 0) != 0 ||
+              ((e['harga'] as num?)?.toDouble() ?? 0) != 0)
+          .toList();
       setState(() {
         daftarBarang
           ..clear()
@@ -373,14 +381,6 @@ class _S extends ConsumerState<HomeDaftarPO> with WidgetsBindingObserver {
         if (maxNomor >= _poNomor) {
           _poNomor = maxNomor + 1;
         }
-        // Baris meta draf (nama kosong qty/harga 0) hanya membawa
-        // customer draf, bukan barang.
-        final poDrafBarang = poDraf
-            .where((e) =>
-                '${e['nama'] ?? ''}'.trim().isNotEmpty ||
-                ((e['qty'] as num?)?.toDouble() ?? 0) != 0 ||
-                ((e['harga'] as num?)?.toDouble() ?? 0) != 0)
-            .toList();
         if (poDraf.isNotEmpty) {
           _pelangganC.text = _namaPelangganBersih(poDraf.first['pelanggan']);
           _nomorWAC.text = '${poDraf.first['nomorWA'] ?? ''}';
