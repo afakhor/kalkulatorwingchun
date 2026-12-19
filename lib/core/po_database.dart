@@ -158,9 +158,9 @@ class PoDatabase {
             // duplikat sesudah restart).
             'chain TEXT NOT NULL DEFAULT \'[]\', '
             'db_id_revisi INTEGER, '
-            'pelanggan TEXT NOT NULL DEFAULT \'\'', '
-            'nomor_wa TEXT NOT NULL DEFAULT \'\'', '
-            'alamat TEXT NOT NULL DEFAULT \'\'', '
+            "pelanggan TEXT NOT NULL DEFAULT '', "
+            "nomor_wa TEXT NOT NULL DEFAULT '', "
+            "alamat TEXT NOT NULL DEFAULT '', "
             'urutan INTEGER NOT NULL)',
           );
         },
